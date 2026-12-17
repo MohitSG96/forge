@@ -78,17 +78,21 @@ ensure_secret keycloak forge-realm-secrets generic forge-realm-secrets \
 
 log "CoreDNS: *.$FORGE_DOMAIN -> traefik.traefik.svc.cluster.local"
 corefile=$(k -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}')
-if grep -q 'forge-domain-rewrite' <<<"$corefile"; then
-  echo "  rewrite already present"
+domain_re=${FORGE_DOMAIN//./\\.}
+# Anchored so only *.FORGE_DOMAIN matches (qnames may carry the trailing root dot).
+FORGE_DNS_RULE="    rewrite name regex ^(.+\\.)?${domain_re}\\.?\$ traefik.traefik.svc.cluster.local answer auto # forge-domain-rewrite"
+export FORGE_DNS_RULE
+# Drop any previous forge rule, then insert the current one after the root server block.
+# The rule goes through ENVIRON, not -v: awk would interpret the backslashes in -v values.
+new_corefile=$(awk '/forge-domain-rewrite/ {next} {print} /^\.:53 \{/ && !done {print ENVIRON["FORGE_DNS_RULE"]; done=1}' <<<"$corefile")
+if [[ $new_corefile == "$corefile" ]]; then
+  echo "  rewrite up to date"
 else
-  domain_re=${FORGE_DOMAIN//./\\.}
-  rule="    rewrite name regex (.+\\.)?${domain_re} traefik.traefik.svc.cluster.local answer auto # forge-domain-rewrite"
-  new_corefile=$(awk -v rule="$rule" '{print} /^\.:53 \{/ && !done {print rule; done=1}' <<<"$corefile")
   k -n kube-system create configmap coredns --from-literal=Corefile="$new_corefile" \
-    --dry-run=client -o yaml | k apply -f - >/dev/null
+    --dry-run=client -o yaml | k replace -f - >/dev/null
   k -n kube-system rollout restart deployment coredns >/dev/null
   k -n kube-system rollout status deployment coredns --timeout=120s >/dev/null
-  echo "  rewrite added"
+  echo "  rewrite applied"
 fi
 
 log "Argo CD (chart $ARGOCD_CHART_VERSION)"

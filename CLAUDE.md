@@ -11,12 +11,13 @@ Progress: [docs/roadmap.md](docs/roadmap.md). Decisions: [docs/adr/](docs/adr/).
 
 | Path | What lives there |
 |---|---|
-| `Makefile` | `make up` / `make down` / `make demo` / `make doctor` |
+| `Makefile` | `make up` / `down` / `lint` / `doctor` / `tools` / `demo` |
 | `portal/` | Backstage app (new backend system). `packages/app` (React), `packages/backend` (auth via Keycloak OIDC), `plugins/scaffolder-forge-actions` |
 | `templates/` | Golden-path templates: `nestjs-service`, `fastapi-service`, `react-mfe`, `ts-library`. Each has `template.yaml` + `skeleton/` |
 | `.github/workflows/reusable-service-ci.yml` | The one CI pipeline every generated repo calls |
 | `infra/kind/` | Local cluster config |
-| `infra/bootstrap/` | Argo CD app-of-apps for platform tools (ingress, Keycloak, kube-prometheus-stack, Loki, portal) |
+| `infra/bootstrap/` | Argo CD values + `platform-apps` app-of-apps (Traefik, cert-manager, CNPG, Keycloak, kube-prometheus-stack, Loki, Alloy) |
+| `infra/platform/` | In-repo manifests those apps deploy (ClusterIssuer, Keycloak chart) |
 | `infra/terraform/` | VPC, EKS, IAM for cloud mode |
 | `gitops/{dev,prod}/` | Argo CD Applications + Helm values per environment |
 | `observability/dashboards/` | Grafana dashboard JSON templates (RED metrics) |
