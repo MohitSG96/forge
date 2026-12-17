@@ -20,7 +20,7 @@ Done when `make up` creates a kind cluster with Argo CD, Traefik (ADR 0003), Key
 - [x] CoreDNS rewrite so pods reach `*.forge.localtest.me` via Traefik
 - [x] Keycloak with realm `forge` imported from git
 - [x] kube-prometheus-stack + Grafana + Loki (17/17 targets up, logs from all namespaces)
-- [ ] `make down` cleans up (not yet run)
+- [x] `make down` cleans up
 
 ## Week 2: Backstage running with SSO
 Done when the portal is deployed by Argo CD, login goes through Keycloak and GitHub discovery fills the catalog.
