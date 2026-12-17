@@ -18,8 +18,12 @@ backend:
     pluginSources: [auth, catalog, scaffolder]
   database:
     client: pg
-    # One database with a schema per plugin: the CloudNativePG owner role cannot CREATE DATABASE.
+    # One database with a schema per plugin: the CloudNativePG owner role cannot CREATE DATABASE
+    # or connect to the "postgres" admin database. CNPG creates "backstage"; Backstage creates
+    # one schema per plugin inside it.
     pluginDivisionMode: schema
+    ensureExists: false
+    ensureSchemaExists: true
     connection:
       host: ${POSTGRES_HOST}
       port: ${POSTGRES_PORT}
