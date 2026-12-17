@@ -1,0 +1,73 @@
+# Wave 2: Prometheus + Grafana. CRDs come from wave -1. Selectors are opened up so every
+# ServiceMonitor in the cluster is scraped, including scaffolded services.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+{{ include "forge.meta" (list "kube-prometheus-stack" "2") }}
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  source:
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: kube-prometheus-stack
+    targetRevision: {{ .Values.versions.kubePrometheusStack }}
+    helm:
+      valuesObject:
+        crds:
+          enabled: false
+        # Local footprint: no Alertmanager, and skip control-plane targets kind does not expose.
+        alertmanager:
+          enabled: false
+        kubeEtcd:
+          enabled: false
+        kubeControllerManager:
+          enabled: false
+        kubeScheduler:
+          enabled: false
+        kubeProxy:
+          enabled: false
+        prometheus:
+          prometheusSpec:
+            retention: 2d
+            serviceMonitorSelectorNilUsesHelmValues: false
+            podMonitorSelectorNilUsesHelmValues: false
+            ruleSelectorNilUsesHelmValues: false
+            probeSelectorNilUsesHelmValues: false
+            scrapeConfigSelectorNilUsesHelmValues: false
+            resources:
+              requests: { cpu: 100m, memory: 400Mi }
+              limits: { memory: 1536Mi }
+        grafana:
+          sidecar:
+            datasources:
+              alertmanager:
+                enabled: false # Alertmanager is disabled above
+          admin:
+            existingSecret: grafana-admin # created by scripts/bootstrap.sh
+            userKey: admin-user
+            passwordKey: admin-password
+          ingress:
+            enabled: true
+            ingressClassName: traefik
+            annotations:
+              cert-manager.io/cluster-issuer: forge-local-ca
+            hosts:
+              - grafana.{{ .Values.domain }}
+            tls:
+              - secretName: grafana-tls
+                hosts:
+                  - grafana.{{ .Values.domain }}
+          grafana.ini:
+            server:
+              root_url: https://grafana.{{ .Values.domain }}
+          additionalDataSources:
+            - name: Loki
+              type: loki
+              uid: loki
+              access: proxy
+              url: http://loki.monitoring.svc:3100
+          resources:
+            requests: { cpu: 50m, memory: 128Mi }
+            limits: { memory: 512Mi }
+  {{- include "forge.syncPolicy" . | nindent 2 }}

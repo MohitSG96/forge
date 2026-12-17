@@ -1,0 +1,24 @@
+# Wave 0: certificates for every ingress, issued by the local CA (ClusterIssuer in wave 1).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+{{ include "forge.meta" (list "cert-manager" "0") }}
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cert-manager
+  source:
+    repoURL: https://charts.jetstack.io
+    chart: cert-manager
+    targetRevision: {{ .Values.versions.certManager }}
+    helm:
+      valuesObject:
+        crds:
+          enabled: true
+        prometheus:
+          servicemonitor:
+            enabled: true
+        resources:
+          requests: { cpu: 25m, memory: 64Mi }
+          limits: { memory: 256Mi }
+  {{- include "forge.syncPolicy" . | nindent 2 }}

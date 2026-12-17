@@ -1,0 +1,14 @@
+# Wave -1: ServiceMonitor/PodMonitor CRDs first, so every later app can ship its own monitors.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+{{ include "forge.meta" (list "prometheus-operator-crds" "-1") }}
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: monitoring
+  source:
+    repoURL: https://prometheus-community.github.io/helm-charts
+    chart: prometheus-operator-crds
+    targetRevision: {{ .Values.versions.prometheusOperatorCrds }}
+  {{- include "forge.syncPolicy" . | nindent 2 }}

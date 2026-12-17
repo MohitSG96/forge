@@ -8,7 +8,10 @@ description: Bring up, inspect, debug and tear down the local Forge platform on 
 ## Commands
 | Goal | Command |
 |---|---|
+| Install CLIs | `make tools` |
 | Check prerequisites | `make doctor` |
+| Validate manifests offline | `make lint` |
+| Re-run bootstrap only | `make bootstrap` (`FORGE_REVISION=<branch>` to test a pushed branch) |
 | Create cluster + bootstrap | `make up` |
 | Delete cluster (asks first) | `make down` |
 | Run the demo flow | `make demo` |
@@ -17,13 +20,16 @@ Cluster name `forge`, config `infra/kind/cluster.yaml`, kube context `kind-forge
 Always pass `--context kind-forge` (or check `kubectl config current-context`) before acting.
 
 ## Bring-up order (what `make up` does)
-1. `scripts/check-prereqs.sh`
-2. `kind create cluster --config infra/kind/cluster.yaml` (skipped if it exists)
-3. Install Argo CD with Helm (only Helm-installed component)
-4. Apply `infra/bootstrap/root-app.yaml`; Argo CD syncs everything else by sync wave:
-   wave 0 traefik + cert-manager, wave 1 postgres + keycloak, wave 2 kube-prometheus-stack + loki,
-   wave 3 portal
-5. Print URLs and how to read the generated admin passwords
+See `infra/bootstrap/README.md` for the full picture. In short: `make doctor` -> kind cluster ->
+`scripts/bootstrap.sh` (local CA, secrets, CoreDNS rewrite, Argo CD, root Application) -> Argo CD
+syncs `infra/bootstrap/platform-apps` by wave (-1 CRDs, 0 traefik/cert-manager/cnpg/keycloak-operator,
+1 cluster-issuer, 2 keycloak/kube-prometheus-stack, 3 loki/alloy).
+
+Argo CD pulls from GitHub, so **local edits do nothing until pushed**. Push a branch and run
+`FORGE_REVISION=<branch> make bootstrap` to point the cluster at it.
+
+Credentials are generated per cluster; the bootstrap output prints the commands to read them.
+The local CA is at `~/.local/share/forge/ca/ca.crt`.
 
 ## Health triage, in this order
 1. `kubectl --context kind-forge get nodes` (Ready?)
@@ -31,8 +37,11 @@ Always pass `--context kind-forge` (or check `kubectl config current-context`) b
    then `kubectl describe application <name> -n argocd` and read `status.conditions`
 3. `kubectl get pods -A | grep -vE 'Running|Completed'`, then `kubectl describe pod` /
    `kubectl logs --previous`
-4. Ingress: `kubectl get ingress -A`, then `curl -skI https://<host>`. If nothing answers on
+4. Ingress: `kubectl get ingress -A`, then `curl -sI --cacert ~/.local/share/forge/ca/ca.crt https://<host>`. If nothing answers on
    80/443, check the Podman port mapping (below) before touching ingress config.
+
+5. In-cluster DNS: `kubectl run -it --rm dns --image=busybox:1.37 --restart=Never -- nslookup keycloak.forge.localtest.me`
+   should return Traefik's ClusterIP (CoreDNS rewrite), not 127.0.0.1.
 
 ## Known Podman/kind issues
 - **Provider:** `export KIND_EXPERIMENTAL_PROVIDER=podman` (the Makefile sets it).

@@ -1,0 +1,15 @@
+# Wave 0: official Keycloak operator. Its manifests bind to namespace "keycloak", so the
+# Keycloak instance (wave 2) lives there too.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+{{ include "forge.meta" (list "keycloak-operator" "0") }}
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: keycloak
+  source:
+    repoURL: https://github.com/keycloak/keycloak-k8s-resources.git
+    path: kubernetes
+    targetRevision: {{ .Values.versions.keycloakOperator }}
+  {{- include "forge.syncPolicy" . | nindent 2 }}

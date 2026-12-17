@@ -7,3 +7,4 @@ New ADR: `/new-adr` skill, or copy [0000-template.md](0000-template.md).
 | [0001](0001-platform-stack-and-monorepo.md) | Platform stack and monorepo | Accepted |
 | [0002](0002-local-ingress-domain.md) | Local ingress domain: `forge.localtest.me` | Accepted |
 | [0003](0003-traefik-instead-of-ingress-nginx.md) | Traefik instead of Ingress-NGINX | Accepted |
+| [0004](0004-local-platform-components.md) | Local platform components (Keycloak operator, CloudNativePG, Alloy) | Accepted |
