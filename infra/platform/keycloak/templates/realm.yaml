@@ -5,6 +5,8 @@ apiVersion: k8s.keycloak.org/v2beta1
 kind: KeycloakRealmImport
 metadata:
   name: forge
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
 spec:
   keycloakCRName: keycloak
   placeholders:

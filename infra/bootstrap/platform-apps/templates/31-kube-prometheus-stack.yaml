@@ -39,6 +39,10 @@ spec:
               requests: { cpu: 100m, memory: 400Mi }
               limits: { memory: 1536Mi }
         grafana:
+          sidecar:
+            datasources:
+              alertmanager:
+                enabled: false # Alertmanager is disabled above
           admin:
             existingSecret: grafana-admin # created by scripts/bootstrap.sh
             userKey: admin-user

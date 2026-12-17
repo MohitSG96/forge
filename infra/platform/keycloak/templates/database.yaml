@@ -4,6 +4,8 @@ apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:
   name: keycloak-db
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
 spec:
   instances: {{ .Values.database.instances }}
   storage:
