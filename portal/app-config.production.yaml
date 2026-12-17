@@ -5,6 +5,9 @@
 app:
   title: Forge
   baseUrl: https://portal.${FORGE_DOMAIN}
+  # The new frontend system discovers plugin packages from this key at runtime,
+  # in the browser. Without it no plugin pages (home, catalog nav, notifications) load.
+  packages: all
 
 organization:
   name: Forge
