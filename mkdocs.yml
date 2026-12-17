@@ -15,5 +15,6 @@ nav:
       - 0002 Local domain: adr/0002-local-ingress-domain.md
       - 0003 Traefik: adr/0003-traefik-instead-of-ingress-nginx.md
       - 0004 Local platform components: adr/0004-local-platform-components.md
+      - 0005 Portal and SSO: adr/0005-portal-deployment-and-sso.md
   - Demo script: demo-script.md
   - Metrics: metrics.md
