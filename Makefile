@@ -1,0 +1,48 @@
+# Forge: local platform entry points. Run `make help`.
+SHELL := /usr/bin/env bash
+.SHELLFLAGS := -euo pipefail -c
+.DEFAULT_GOAL := help
+
+CLUSTER_NAME ?= forge
+KIND_CONFIG  ?= infra/kind/cluster.yaml
+KUBE_CONTEXT := kind-$(CLUSTER_NAME)
+
+# The dev machine runs Podman; override with KIND_EXPERIMENTAL_PROVIDER=docker if needed.
+export KIND_EXPERIMENTAL_PROVIDER ?= podman
+
+.PHONY: help
+help: ## Show targets
+	@grep -hE '^[a-zA-Z_-]+:.*?## ' $(MAKEFILE_LIST) | awk 'BEGIN{FS=":.*?## "}{printf "  \033[36m%-12s\033[0m %s\n",$$1,$$2}'
+
+.PHONY: doctor
+doctor: ## Check required CLIs and host settings
+	@scripts/check-prereqs.sh
+
+.PHONY: tools
+tools: ## Install missing CLIs into ~/.local/bin (pinned, checksum-verified)
+	@scripts/install-tools.sh
+
+.PHONY: up
+up: doctor cluster bootstrap ## Create the kind cluster and bootstrap the platform
+
+.PHONY: cluster
+cluster: ## Create the kind cluster (idempotent)
+	@if kind get clusters 2>/dev/null | grep -qx '$(CLUSTER_NAME)'; then \
+	  echo "kind cluster '$(CLUSTER_NAME)' already exists"; \
+	else \
+	  kind create cluster --name '$(CLUSTER_NAME)' --config '$(KIND_CONFIG)'; \
+	fi
+	@kubectl --context '$(KUBE_CONTEXT)' get nodes
+
+.PHONY: bootstrap
+bootstrap: ## Install Argo CD and apply the root app-of-apps (Week 1)
+	@if [[ -x scripts/bootstrap.sh ]]; then scripts/bootstrap.sh '$(KUBE_CONTEXT)'; \
+	else echo "bootstrap: not implemented yet (Week 1: infra/bootstrap + scripts/bootstrap.sh)"; fi
+
+.PHONY: down
+down: ## Delete the kind cluster
+	kind delete cluster --name '$(CLUSTER_NAME)'
+
+.PHONY: demo
+demo: ## Run the demo flow (see docs/demo-script.md)
+	@echo "demo: not implemented yet (see docs/demo-script.md)"

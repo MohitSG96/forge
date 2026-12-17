@@ -1,0 +1,9 @@
+# Architecture decision records
+
+New ADR: `/new-adr` skill, or copy [0000-template.md](0000-template.md).
+
+| # | Title | Status |
+|---|---|---|
+| [0001](0001-platform-stack-and-monorepo.md) | Platform stack and monorepo | Accepted |
+| [0002](0002-local-ingress-domain.md) | Local ingress domain: `forge.localtest.me` | Accepted |
+| [0003](0003-traefik-instead-of-ingress-nginx.md) | Traefik instead of Ingress-NGINX | Accepted |

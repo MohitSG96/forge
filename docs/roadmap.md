@@ -1,0 +1,65 @@
+# Implementation roadmap
+
+About 6 weeks of evenings and weekends. Each milestone ends demoable. Tick a box only with
+evidence (`/milestone-check`).
+
+## Week 0: Project base
+- [x] Monorepo layout, CLAUDE.md, project agents and skills
+- [x] Architecture overview, service contract draft, ADR log
+- [x] Makefile skeleton, kind config, prerequisite check
+- [x] Install missing CLIs (kind, kubectl, helm, terraform, trivy, cosign, syft, kubeconform, actionlint, argocd): `make tools`
+- [x] Allow rootless Podman to bind ports 80/443 (sysctl, persisted in /etc/sysctl.d)
+- [x] Decide ADR 0002 (local domain: `forge.localtest.me`) and ADR 0003 (Traefik)
+- [ ] Create the GitHub repo and push
+
+## Week 1: Local platform bootstrap
+Done when `make up` creates a kind cluster with Argo CD, Traefik (ADR 0003), Keycloak and kube-prometheus-stack.
+- [ ] `make up` creates the `forge` kind cluster (idempotent)
+- [ ] Argo CD installed and root app-of-apps applied from `infra/bootstrap/`
+- [ ] Traefik + cert-manager (local CA) serving `*.forge.localtest.me` over HTTPS
+- [ ] CoreDNS rewrite so pods reach `*.forge.localtest.me` via Traefik
+- [ ] Keycloak with realm `forge` imported from git
+- [ ] kube-prometheus-stack + Grafana + Loki
+- [ ] `make down` cleans up
+
+## Week 2: Backstage running with SSO
+Done when the portal is deployed by Argo CD, login goes through Keycloak and GitHub discovery fills the catalog.
+- [ ] `portal/` created with `@backstage/create-app` (new backend system)
+- [ ] Keycloak OIDC sign-in + resolver (portal, Argo CD, Grafana)
+- [ ] GitHub App integration and catalog discovery
+- [ ] Portal image built and deployed by Argo CD with PostgreSQL 16
+- [ ] TechDocs rendering
+
+## Week 3: First golden path (NestJS)
+Done when the template creates a repo with Dockerfile, Helm chart, CI and catalog-info, and the service runs in the cluster.
+- [ ] Service contract confirmed
+- [ ] `templates/nestjs-service` template + skeleton
+- [ ] `reusable-service-ci.yml` v1 (lint, test, build, push, tag bump)
+- [ ] Generated service live through Argo CD
+
+## Week 4: Custom scaffolder actions
+Done when the Keycloak client, Grafana dashboard and GitOps PR are created automatically by the template.
+- [ ] `forge:keycloak:create-client`
+- [ ] `forge:grafana:create-dashboard` + RED dashboard template
+- [ ] `forge:gitops:add-app`
+- [ ] Unit tests + dry-run for all three
+
+## Week 5: More templates + supply chain
+Done when FastAPI, React MFE and library templates exist and Trivy, Cosign and SBOM run in the reusable workflow.
+- [ ] `fastapi-service`
+- [ ] `react-mfe` (+ host shell registration)
+- [ ] `ts-library` + private npm registry
+- [ ] Trivy gate, Cosign keyless signing, Syft SBOM
+- [ ] Promotion PR to prod + automatic rollback
+
+## Week 6: Cloud mode + polish
+Done when Terraform brings up EKS, and the README, architecture docs, demo video and measured metrics are finished.
+- [ ] Terraform VPC/EKS/IAM
+- [ ] README, architecture docs final
+- [ ] Metrics measured (`docs/metrics.md`)
+- [ ] 3-minute demo video ([script](demo-script.md))
+
+## Stretch
+- [ ] Scorecards plugin
+- [ ] Per-MFE PR preview environments, torn down on merge
+- [ ] Cost per service (OpenCost)

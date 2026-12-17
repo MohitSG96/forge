@@ -1,0 +1,21 @@
+# Local Forge cluster. Created by `make cluster`.
+# Ports 80/443 are mapped to the host for Traefik (ADR 0003) (see /local-platform for rootless Podman).
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: forge
+nodes:
+  - role: control-plane
+    kubeadmConfigPatches:
+      - |
+        kind: InitConfiguration
+        nodeRegistration:
+          kubeletExtraArgs:
+            node-labels: "ingress-ready=true"
+    extraPortMappings:
+      - containerPort: 80
+        hostPort: 80
+        protocol: TCP
+      - containerPort: 443
+        hostPort: 443
+        protocol: TCP
+  - role: worker

@@ -1,0 +1,52 @@
+# Private design notes (contain personal resume / interview material; keep out of the public repo)
+/Forge Developer Portal Design.pdf
+
+# Node
+node_modules/
+dist/
+dist-types/
+.turbo/
+*.tsbuildinfo
+.yarn/cache
+.yarn/install-state.gz
+coverage/
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Backstage local overrides (may contain tokens)
+app-config.local.yaml
+portal/packages/backend/*.local.yaml
+
+# Secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+github-app-*.yaml
+kubeconfig*
+
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+crash.log
+
+# Helm
+charts/*/charts/*.tgz
+
+# Editor / OS
+.idea/
+.vscode/*
+!.vscode/extensions.json
+.DS_Store
+
+# Claude Code personal settings
+.claude/settings.local.json
