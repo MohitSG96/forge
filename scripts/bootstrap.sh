@@ -50,7 +50,10 @@ ensure_secret() {
 
 # secret_value <namespace> <secret> <key> : decoded value, empty if absent
 secret_value() {
-  k -n "$1" get secret "$2" -o go-template="{{ index .data \"$3\" | base64decode }}" 2>/dev/null || true
+  # jsonpath yields "" for a missing key (go-template would print its error to stdout instead)
+  local v
+  v=$(k -n "$1" get secret "$2" -o jsonpath="{.data.$3}" 2>/dev/null || true)
+  if [[ -n $v ]]; then base64 -d <<<"$v"; fi
 }
 
 # ensure_keys <namespace> <secret> <key>... : add a random value for every missing key,

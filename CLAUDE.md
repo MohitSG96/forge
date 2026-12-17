@@ -45,8 +45,9 @@ Progress: [docs/roadmap.md](docs/roadmap.md). Decisions: [docs/adr/](docs/adr/).
 
 ## Tooling
 
-- Node 22 LTS for generated services (portal works on 22 or 24), pnpm for templates and
-  libraries; the Backstage app uses Yarn (as `@backstage/create-app` generates it) via corepack.
+- Node 22 LTS for generated services; the portal (Backstage 1.58) needs Node 24+. pnpm for
+  templates and libraries; the portal uses Yarn 4 via corepack
+  (`corepack enable --install-directory ~/.local/bin`).
 - Python 3.12 + uv for the FastAPI template.
 - Container runtime on the dev machine is **Podman** (`docker` is a shim). kind needs
   `KIND_EXPERIMENTAL_PROVIDER=podman`; the Makefile sets it.
