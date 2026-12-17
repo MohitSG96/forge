@@ -23,7 +23,7 @@ tools: ## Install missing CLIs into ~/.local/bin (pinned, checksum-verified)
 	@scripts/install-tools.sh
 
 .PHONY: up
-up: doctor cluster bootstrap ## Create the kind cluster and bootstrap the platform
+up: doctor cluster portal-image bootstrap ## Create the kind cluster, build the portal, bootstrap the platform
 
 .PHONY: cluster
 cluster: ## Create the kind cluster (idempotent)
@@ -33,6 +33,10 @@ cluster: ## Create the kind cluster (idempotent)
 	  kind create cluster --name '$(CLUSTER_NAME)' --config '$(KIND_CONFIG)'; \
 	fi
 	@kubectl --context '$(KUBE_CONTEXT)' get nodes
+
+.PHONY: portal-image
+portal-image: ## Build the portal image and load it into kind (restarts the portal if running)
+	@scripts/portal-image.sh '$(CLUSTER_NAME)'
 
 .PHONY: bootstrap
 bootstrap: ## Install Argo CD and sync the platform (FORGE_REVISION=<branch> to test a branch)

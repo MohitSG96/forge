@@ -1,0 +1,29 @@
+# Users and groups, baked into the portal image. They mirror the Keycloak realm "forge"
+# (infra/platform/keycloak/templates/realm.yaml): sign-in matches on email.
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: platform
+  description: Platform team. Owns Forge and its golden paths.
+spec:
+  type: team
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: team-orders
+  description: Example product team that consumes the golden paths.
+spec:
+  type: team
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: User
+metadata:
+  name: demo
+spec:
+  profile:
+    displayName: Demo Developer
+    email: demo@forge.localtest.me
+  memberOf: [platform]

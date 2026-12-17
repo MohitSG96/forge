@@ -1,0 +1,19 @@
+site_name: Forge
+site_description: Internal developer portal with golden-path templates
+docs_dir: docs
+plugins:
+  - techdocs-core
+nav:
+  - Home: index.md
+  - Architecture:
+      - Overview: architecture/overview.md
+      - Service contract: architecture/service-contract.md
+  - Roadmap: roadmap.md
+  - Decisions:
+      - Index: adr/README.md
+      - 0001 Platform stack: adr/0001-platform-stack-and-monorepo.md
+      - 0002 Local domain: adr/0002-local-ingress-domain.md
+      - 0003 Traefik: adr/0003-traefik-instead-of-ingress-nginx.md
+      - 0004 Local platform components: adr/0004-local-platform-components.md
+  - Demo script: demo-script.md
+  - Metrics: metrics.md

@@ -1,18 +1,28 @@
 # portal/
 
-Backstage app (new backend system). Not generated yet: Week 2.
+The Forge Backstage app: Backstage 1.58, new frontend system (`@backstage/frontend-defaults`,
+plugins discovered from `packages/app/package.json`) and new backend system.
 
-Create it here with:
+| Path | What |
+|---|---|
+| `packages/app/src/modules/auth` | Keycloak sign-in: OIDC auth API + sign-in page (guest only on localhost) |
+| `packages/backend/src/index.ts` | Backend features, incl. `auth-backend-module-oidc-provider` |
+| `app-config.yaml` | Local `yarn start` (guest sign-in, embedded Postgres) |
+| `app-config.production.yaml` | In-cluster config. **Self-contained**: the image loads only this file |
+| `catalog/org.yaml` | Users and groups, mirroring the Keycloak realm `forge` |
+| `plugins/scaffolder-forge-actions` | Custom `forge:*` scaffolder actions (week 4) |
 
+## Run locally
 ```bash
-cd portal && npx @backstage/create-app@latest --path . --skip-install
+corepack enable --install-directory ~/.local/bin   # once: provides yarn
+yarn install
+yarn start            # http://localhost:3000, guest sign-in
 ```
+TechDocs locally needs `pip install mkdocs-techdocs-core`.
 
-Expected layout afterwards:
-
-- `packages/app/`: frontend (React)
-- `packages/backend/`: backend + Keycloak OIDC auth
-- `plugins/scaffolder-forge-actions/`: `forge:keycloak:create-client`,
-  `forge:grafana:create-dashboard`, `forge:gitops:add-app`
+## In the cluster
+`make portal-image` builds `localhost/forge-portal:dev` and loads it into kind; Argo CD deploys
+`infra/platform/portal` (PostgreSQL 16 via CloudNativePG, ingress at
+`https://portal.forge.localtest.me`). Secrets come from `scripts/bootstrap.sh`.
 
 Owner: `backstage-developer` agent. Action workflow: `/new-scaffolder-action`.
