@@ -35,9 +35,12 @@ cluster: ## Create the kind cluster (idempotent)
 	@kubectl --context '$(KUBE_CONTEXT)' get nodes
 
 .PHONY: bootstrap
-bootstrap: ## Install Argo CD and apply the root app-of-apps (Week 1)
-	@if [[ -x scripts/bootstrap.sh ]]; then scripts/bootstrap.sh '$(KUBE_CONTEXT)'; \
-	else echo "bootstrap: not implemented yet (Week 1: infra/bootstrap + scripts/bootstrap.sh)"; fi
+bootstrap: ## Install Argo CD and sync the platform (FORGE_REVISION=<branch> to test a branch)
+	@scripts/bootstrap.sh '$(KUBE_CONTEXT)'
+
+.PHONY: lint
+lint: ## Offline checks: helm lint, render every platform chart, kubeconform
+	@scripts/lint-platform.sh
 
 .PHONY: down
 down: ## Delete the kind cluster

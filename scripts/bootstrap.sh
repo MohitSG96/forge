@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+# Bootstraps the Forge platform on an existing cluster. Called by `make bootstrap` / `make up`.
+# Idempotent: safe to run again at any time.
+#
+#   1. Local CA (kept outside the repo so browsers trust it across cluster re-creations)
+#   2. Namespaces + generated secrets (never committed)
+#   3. CoreDNS rewrite: *.FORGE_DOMAIN -> Traefik, so pods use the same URLs as browsers
+#   4. Argo CD (the only component installed with Helm directly)
+#   5. Root Application -> infra/bootstrap/platform-apps (everything else, by sync wave)
+#   6. Wait for all apps to be Synced/Healthy, then print URLs
+#
+# Environment:
+#   FORGE_DOMAIN     base domain (ADR 0002)             default forge.localtest.me
+#   FORGE_REPO_URL   git repo Argo CD pulls from         default: origin remote, as https
+#   FORGE_REVISION   branch/tag/SHA Argo CD tracks       default: main
+#   FORGE_WAIT       seconds to wait for healthy apps    default: 1200 (0 = don't wait)
+set -euo pipefail
+
+CONTEXT=${1:-kind-forge}
+ROOT=$(cd "$(dirname "$0")/.." && pwd)
+
+ARGOCD_CHART_VERSION=10.20.12
+
+FORGE_DOMAIN=${FORGE_DOMAIN:-forge.localtest.me}
+FORGE_REVISION=${FORGE_REVISION:-main}
+FORGE_WAIT=${FORGE_WAIT:-1200}
+if [[ -z ${FORGE_REPO_URL:-} ]]; then
+  FORGE_REPO_URL=$(git -C "$ROOT" remote get-url origin 2>/dev/null \
+    | sed -E 's#^git@github\.com:#https://github.com/#')
+  FORGE_REPO_URL=${FORGE_REPO_URL:-https://github.com/MohitSG96/forge.git}
+fi
+CA_DIR=${FORGE_CA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/forge/ca}
+
+k() { kubectl --context "$CONTEXT" "$@"; }
+log() { printf '\n==> %s\n' "$*"; }
+rand() { openssl rand -base64 32 | tr -dc 'A-Za-z0-9' | head -c 24; }
+
+ensure_ns() { k create namespace "$1" --dry-run=client -o yaml | k apply -f - >/dev/null; }
+
+# ensure_secret <namespace> <name> <kubectl create secret args...> : create only if absent
+ensure_secret() {
+  local ns=$1 name=$2; shift 2
+  if k -n "$ns" get secret "$name" >/dev/null 2>&1; then
+    echo "  secret $ns/$name exists"
+  else
+    k -n "$ns" create secret "$@" >/dev/null
+    echo "  secret $ns/$name created"
+  fi
+}
+
+log "Cluster: $CONTEXT  domain: $FORGE_DOMAIN  repo: $FORGE_REPO_URL@$FORGE_REVISION"
+k get nodes >/dev/null
+
+log "Local CA ($CA_DIR)"
+if [[ ! -s $CA_DIR/ca.crt || ! -s $CA_DIR/ca.key ]]; then
+  mkdir -p "$CA_DIR" && chmod 700 "$CA_DIR"
+  openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -sha256 \
+    -days 3650 -subj "/O=Forge/CN=Forge Local CA" \
+    -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
+    -addext "keyUsage=critical,keyCertSign,cRLSign" \
+    -keyout "$CA_DIR/ca.key" -out "$CA_DIR/ca.crt" 2>/dev/null
+  chmod 600 "$CA_DIR/ca.key"
+  echo "  created new CA: $CA_DIR/ca.crt"
+else
+  echo "  reusing $CA_DIR/ca.crt"
+fi
+
+log "Namespaces and secrets"
+for ns in argocd cert-manager monitoring keycloak; do ensure_ns "$ns"; done
+# The CA secret is re-applied every run so a rotated CA on disk reaches the cluster.
+k -n cert-manager create secret tls forge-local-ca \
+  --cert="$CA_DIR/ca.crt" --key="$CA_DIR/ca.key" --dry-run=client -o yaml | k apply -f - >/dev/null
+echo "  secret cert-manager/forge-local-ca applied"
+ensure_secret monitoring grafana-admin generic grafana-admin \
+  --from-literal=admin-user=admin --from-literal=admin-password="$(rand)"
+ensure_secret keycloak forge-realm-secrets generic forge-realm-secrets \
+  --from-literal=demo-user-password="$(rand)"
+
+log "CoreDNS: *.$FORGE_DOMAIN -> traefik.traefik.svc.cluster.local"
+corefile=$(k -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}')
+if grep -q 'forge-domain-rewrite' <<<"$corefile"; then
+  echo "  rewrite already present"
+else
+  domain_re=${FORGE_DOMAIN//./\\.}
+  rule="    rewrite name regex (.+\\.)?${domain_re} traefik.traefik.svc.cluster.local answer auto # forge-domain-rewrite"
+  new_corefile=$(awk -v rule="$rule" '{print} /^\.:53 \{/ && !done {print rule; done=1}' <<<"$corefile")
+  k -n kube-system create configmap coredns --from-literal=Corefile="$new_corefile" \
+    --dry-run=client -o yaml | k apply -f - >/dev/null
+  k -n kube-system rollout restart deployment coredns >/dev/null
+  k -n kube-system rollout status deployment coredns --timeout=120s >/dev/null
+  echo "  rewrite added"
+fi
+
+log "Argo CD (chart $ARGOCD_CHART_VERSION)"
+helm --kube-context "$CONTEXT" upgrade --install argocd argo-cd \
+  --repo https://argoproj.github.io/argo-helm --version "$ARGOCD_CHART_VERSION" \
+  --namespace argocd -f "$ROOT/infra/bootstrap/argocd-values.yaml" \
+  --set global.domain="argocd.$FORGE_DOMAIN" \
+  --wait --timeout 10m >/dev/null
+echo "  argocd ready"
+
+log "Root application -> infra/bootstrap/platform-apps"
+k apply -f - >/dev/null <<EOF
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: platform
+  namespace: argocd
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argocd
+  source:
+    repoURL: $FORGE_REPO_URL
+    targetRevision: $FORGE_REVISION
+    path: infra/bootstrap/platform-apps
+    helm:
+      valuesObject:
+        repoURL: $FORGE_REPO_URL
+        targetRevision: $FORGE_REVISION
+        domain: $FORGE_DOMAIN
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+EOF
+echo "  applied"
+
+if (( FORGE_WAIT > 0 )); then
+  log "Waiting up to ${FORGE_WAIT}s for all applications to be Synced/Healthy"
+  deadline=$(( SECONDS + FORGE_WAIT )); last=""
+  while :; do
+    status=$(k -n argocd get applications.argoproj.io \
+      -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.sync.status}{" "}{.status.health.status}{"\n"}{end}' 2>/dev/null || true)
+    pending=$(awk 'NF && !($2=="Synced" && $3=="Healthy")' <<<"$status")
+    count=$(grep -c . <<<"$status" || true)
+    if [[ -z $pending && $count -gt 1 ]]; then echo "  all $count applications Synced/Healthy"; break; fi
+    if [[ $pending != "$last" ]]; then
+      echo "  [$(date +%T)] waiting on: $(awk '{printf "%s(%s/%s) ", $1, $2, $3}' <<<"$pending")"
+      last=$pending
+    fi
+    if (( SECONDS > deadline )); then
+      echo "  timed out; inspect with: kubectl --context $CONTEXT -n argocd get applications" >&2
+      exit 1
+    fi
+    sleep 10
+  done
+fi
+
+cat <<EOF
+
+Forge platform is up.
+
+  Argo CD   https://argocd.$FORGE_DOMAIN    user: admin
+            password: kubectl --context $CONTEXT -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d
+  Grafana   https://grafana.$FORGE_DOMAIN   user: admin
+            password: kubectl --context $CONTEXT -n monitoring get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d
+  Keycloak  https://keycloak.$FORGE_DOMAIN  (admin console)
+            user/password: kubectl --context $CONTEXT -n keycloak get secret keycloak-initial-admin -o jsonpath='{.data.username}' | base64 -d  (and .data.password)
+            realm "forge", user demo: kubectl --context $CONTEXT -n keycloak get secret forge-realm-secrets -o jsonpath='{.data.demo-user-password}' | base64 -d
+
+  Trust the local CA once so browsers accept the certificates: $CA_DIR/ca.crt
+  (Fedora: sudo trust anchor --store $CA_DIR/ca.crt ; Firefox: Settings > Certificates > Import)
+EOF
