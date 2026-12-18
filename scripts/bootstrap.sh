@@ -27,7 +27,7 @@ FORGE_WAIT=${FORGE_WAIT:-1200}
 if [[ -z ${FORGE_REPO_URL:-} ]]; then
   FORGE_REPO_URL=$(git -C "$ROOT" remote get-url origin 2>/dev/null \
     | sed -E 's#^git@github\.com:#https://github.com/#')
-  FORGE_REPO_URL=${FORGE_REPO_URL:-https://github.com/dev-forge-tiger/forge-developer-portal.git}
+  FORGE_REPO_URL=${FORGE_REPO_URL:-https://github.com/MohitSG96/forge.git}
 fi
 CA_DIR=${FORGE_CA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/forge/ca}
 
