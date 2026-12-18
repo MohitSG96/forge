@@ -25,4 +25,7 @@ TechDocs locally needs `pip install mkdocs-techdocs-core`.
 `infra/platform/portal` (PostgreSQL 16 via CloudNativePG, ingress at
 `https://portal.forge.localtest.me`). Secrets come from `scripts/bootstrap.sh`.
 
+Config files: `app-config.production.yaml` always; `app-config.github.yaml` on top when the
+GitHub App Secret is mounted (setup: `infra/bootstrap/README.md`).
+
 Owner: `backstage-developer` agent. Action workflow: `/new-scaffolder-action`.

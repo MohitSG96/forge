@@ -1,0 +1,23 @@
+# GitHub App integration and catalog discovery (ADR 0005).
+# Loaded on top of app-config.production.yaml only when the github-app Secret is mounted,
+# so a cluster without an App still starts. The credentials file never enters the image.
+integrations:
+  github:
+    - host: github.com
+      apps:
+        - $include: /etc/forge/github/credentials.yaml
+
+catalog:
+  providers:
+    github:
+      forge:
+        organization: ${GITHUB_ORG}
+        # Every repo in the org that has a catalog-info.yaml at its root; monorepos list
+        # their other components through a Location in that file.
+        catalogPath: /catalog-info.yaml
+        filters:
+          visibility: [public, private, internal]
+        schedule:
+          frequency: { minutes: 15 }
+          timeout: { minutes: 3 }
+          initialDelay: { seconds: 30 }

@@ -22,7 +22,10 @@ login. Several choices had real alternatives.
    through the CoreDNS rewrite (ADR 0002).
 6. **Group `platform` = admin** in Argo CD and Grafana through a `groups` claim; others read-only.
 7. **GitHub App owned by a GitHub organization.** Installation tokens cannot create repositories
-   in a personal account, and templates must create repos from week 3.
+   in a personal account, and templates must create repos from week 3. The Forge repo itself
+   stays in a personal account; the App, discovery and generated service repos use the org
+   (`dev-forge-tiger`). Credentials stay out of git and the image: bootstrap puts the file the
+   CLI writes into a Secret, and the portal loads `app-config.github.yaml` only when it is mounted.
 
 ## Alternatives considered
 - `KeycloakOIDCClient` CRs (operator 26.8): updatable in place, but a preview feature that needs

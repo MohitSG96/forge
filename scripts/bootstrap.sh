@@ -119,6 +119,38 @@ copy_secret argocd argocd-oidc "clientSecret=$(secret_value keycloak forge-realm
 copy_secret monitoring grafana-oidc \
   "GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET=$(secret_value keycloak forge-realm-secrets grafana-client-secret)"
 
+# GitHub App credentials (ADR 0005), written by `yarn backstage-cli create-github-app <org>`.
+# Optional: without them the portal runs with GitHub discovery off. The file is never printed.
+gh_creds=${FORGE_GITHUB_APP_CREDENTIALS:-}
+if [[ -z $gh_creds ]]; then
+  shopt -s nullglob
+  found=("$CA_DIR"/../github-app-backstage-*-credentials.yaml "$ROOT"/portal/github-app-backstage-*-credentials.yaml)
+  shopt -u nullglob
+  if (( ${#found[@]} > 1 )); then
+    echo "  more than one GitHub App credentials file; set FORGE_GITHUB_APP_CREDENTIALS to pick one:" >&2
+    printf '    %s\n' "${found[@]}" >&2
+    exit 1
+  fi
+  gh_creds=${found[0]:-}
+fi
+if [[ -n $gh_creds ]]; then
+  gh_org=${FORGE_GITHUB_ORG:-$(basename "$gh_creds" | sed -nE 's/^github-app-backstage-(.+)-credentials\.yaml$/\1/p')}
+  [[ -n $gh_org ]] || { echo "  set FORGE_GITHUB_ORG (cannot derive it from $gh_creds)" >&2; exit 1; }
+  before=$(k -n portal get secret github-app -o jsonpath='{.data}' 2>/dev/null | sha256sum)
+  k -n portal create secret generic github-app \
+    --from-file=credentials.yaml="$gh_creds" --from-literal=org="$gh_org" \
+    --dry-run=client -o yaml | k apply -f - >/dev/null
+  echo "  secret portal/github-app applied (org $gh_org)"
+  # The portal reads it only at start-up, so restart it when the credentials changed.
+  if [[ $before != $(k -n portal get secret github-app -o jsonpath='{.data}' | sha256sum) ]] \
+    && k -n portal get deployment forge-portal >/dev/null 2>&1; then
+    k -n portal rollout restart deployment forge-portal >/dev/null
+    echo "  deployment portal/forge-portal restarted to load the GitHub App"
+  fi
+else
+  echo "  no GitHub App credentials found: catalog discovery stays off (see infra/bootstrap/README.md)"
+fi
+
 # Pods that call Keycloak over HTTPS trust the local CA through this ConfigMap.
 for ns in argocd monitoring portal; do
   k -n "$ns" create configmap forge-local-ca --from-file=ca.crt="$CA_DIR/ca.crt" \
