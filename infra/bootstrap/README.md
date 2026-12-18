@@ -27,13 +27,13 @@ for `Application` resources that Argo CD leaves out by default.
 | `FORGE_REVISION` | `main` | Branch/tag Argo CD tracks. Test a branch: `FORGE_REVISION=my-branch make bootstrap` (push it first) |
 | `FORGE_WAIT` | `1200` | Seconds to wait for Synced/Healthy (0 = don't wait) |
 | `FORGE_GITHUB_APP_CREDENTIALS` | found automatically | GitHub App credentials file (see below) |
-| `FORGE_GITHUB_ORG` | from the file name | Org that catalog discovery reads |
+| `FORGE_GITHUB_ORG` | `dev-forge-tiger` | Org that catalog discovery reads (ADR 0005) |
 
 ## GitHub App (catalog discovery)
 Optional: without it the portal runs with discovery off. Once per org (ADR 0005):
 ```bash
 cd portal && yarn backstage-cli create-github-app <org>   # pick read+write, then install it on the org
-mkdir -p ~/.local/share/forge && mv github-app-backstage-<org>-credentials.yaml ~/.local/share/forge/
+mkdir -p ~/.local/share/forge && chmod 600 github-app-*-credentials.yaml && mv github-app-*-credentials.yaml ~/.local/share/forge/
 cd .. && make bootstrap
 ```
 Bootstrap looks in `~/.local/share/forge/` and `portal/` (gitignored), stores the file in the
