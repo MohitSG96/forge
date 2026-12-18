@@ -26,7 +26,7 @@ Done when `make up` creates a kind cluster with Argo CD, Traefik (ADR 0003), Key
 Done when the portal is deployed by Argo CD, login goes through Keycloak and GitHub discovery fills the catalog.
 - [x] `portal/` created with `@backstage/create-app` (Backstage 1.58, new frontend + backend systems)
 - [x] Keycloak OIDC sign-in + resolver (portal, Argo CD, Grafana; group `platform` = admin)
-- [ ] GitHub App integration and catalog discovery (App to be created in a GitHub org, ADR 0005)
+- [x] GitHub App integration and catalog discovery (App `backstage-forge` in org `dev-forge-tiger`, ADR 0005)
 - [x] Portal image built and deployed by Argo CD with PostgreSQL 16 (16.16, schema per plugin)
 - [x] TechDocs rendering (the Forge docs, from this repo)
 
