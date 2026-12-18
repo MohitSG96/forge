@@ -14,6 +14,7 @@
 #   FORGE_REPO_URL   git repo Argo CD pulls from         default: origin remote, as https
 #   FORGE_REVISION   branch/tag/SHA Argo CD tracks       default: main
 #   FORGE_WAIT       seconds to wait for healthy apps    default: 1200 (0 = don't wait)
+#   FORGE_GITHUB_ORG org the GitHub App discovers       default: dev-forge-tiger (ADR 0005)
 set -euo pipefail
 
 CONTEXT=${1:-kind-forge}
@@ -24,6 +25,7 @@ ARGOCD_CHART_VERSION=10.20.12
 FORGE_DOMAIN=${FORGE_DOMAIN:-forge.localtest.me}
 FORGE_REVISION=${FORGE_REVISION:-main}
 FORGE_WAIT=${FORGE_WAIT:-1200}
+FORGE_GITHUB_ORG=${FORGE_GITHUB_ORG:-dev-forge-tiger}
 if [[ -z ${FORGE_REPO_URL:-} ]]; then
   FORGE_REPO_URL=$(git -C "$ROOT" remote get-url origin 2>/dev/null \
     | sed -E 's#^git@github\.com:#https://github.com/#')
@@ -124,7 +126,7 @@ copy_secret monitoring grafana-oidc \
 gh_creds=${FORGE_GITHUB_APP_CREDENTIALS:-}
 if [[ -z $gh_creds ]]; then
   shopt -s nullglob
-  found=("$CA_DIR"/../github-app-backstage-*-credentials.yaml "$ROOT"/portal/github-app-backstage-*-credentials.yaml)
+  found=("$CA_DIR"/../github-app-*-credentials.yaml "$ROOT"/portal/github-app-*-credentials.yaml)
   shopt -u nullglob
   if (( ${#found[@]} > 1 )); then
     echo "  more than one GitHub App credentials file; set FORGE_GITHUB_APP_CREDENTIALS to pick one:" >&2
@@ -134,8 +136,8 @@ if [[ -z $gh_creds ]]; then
   gh_creds=${found[0]:-}
 fi
 if [[ -n $gh_creds ]]; then
-  gh_org=${FORGE_GITHUB_ORG:-$(basename "$gh_creds" | sed -nE 's/^github-app-backstage-(.+)-credentials\.yaml$/\1/p')}
-  [[ -n $gh_org ]] || { echo "  set FORGE_GITHUB_ORG (cannot derive it from $gh_creds)" >&2; exit 1; }
+  # The CLI names the file after the App, not the org, so the org is a setting.
+  gh_org=$FORGE_GITHUB_ORG
   before=$(k -n portal get secret github-app -o jsonpath='{.data}' 2>/dev/null | sha256sum)
   k -n portal create secret generic github-app \
     --from-file=credentials.yaml="$gh_creds" --from-literal=org="$gh_org" \
