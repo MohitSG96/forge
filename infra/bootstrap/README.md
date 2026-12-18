@@ -26,6 +26,20 @@ for `Application` resources that Argo CD leaves out by default.
 | `FORGE_REPO_URL` | `origin` remote as https | Repo Argo CD pulls from |
 | `FORGE_REVISION` | `main` | Branch/tag Argo CD tracks. Test a branch: `FORGE_REVISION=my-branch make bootstrap` (push it first) |
 | `FORGE_WAIT` | `1200` | Seconds to wait for Synced/Healthy (0 = don't wait) |
+| `FORGE_GITHUB_APP_CREDENTIALS` | found automatically | GitHub App credentials file (see below) |
+| `FORGE_GITHUB_ORG` | from the file name | Org that catalog discovery reads |
+
+## GitHub App (catalog discovery)
+Optional: without it the portal runs with discovery off. Once per org (ADR 0005):
+```bash
+cd portal && yarn backstage-cli create-github-app <org>   # pick read+write, then install it on the org
+mkdir -p ~/.local/share/forge && mv github-app-backstage-<org>-credentials.yaml ~/.local/share/forge/
+cd .. && make bootstrap
+```
+Bootstrap looks in `~/.local/share/forge/` and `portal/` (gitignored), stores the file in the
+`portal/github-app` Secret without printing it, and restarts the portal when it changes. The
+portal then loads `app-config.github.yaml` and discovers every repo in the org that has a
+root `catalog-info.yaml`, every 15 minutes.
 
 ## Changing a component
 1. Edit its Application in `platform-apps/templates/` (versions live in `platform-apps/values.yaml`).
