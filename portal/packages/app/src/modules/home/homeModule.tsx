@@ -3,35 +3,17 @@ import { HomePageWidgetBlueprint } from '@backstage/plugin-home-react/alpha';
 import { MarkdownContent } from '@backstage/core-components';
 
 const content = `
-## Welcome to Backstage! 👋
+## Welcome to Forge
 
-Backstage is your developer portal — a single place to manage all your
-software, services, and documentation.
+Forge turns a short form into a running service: repo, CI, image, Helm chart,
+Keycloak client, Grafana dashboard and Argo CD deployment.
 
-### Quick Start
+- **Create a service**: pick a golden path in [Create](/create)
+- **Find software**: everything Forge knows about is in the [Catalog](/catalog)
+- **Read the docs**: architecture, ADRs and the service contract are in [Docs](/docs)
 
-- **Explore the catalog** — Browse all your organization's software in
-  the [Software Catalog](/catalog)
-- **Create something new** — Use a [Software Template](/create) to
-  scaffold a new project in minutes
-- **Read the docs** — Find technical documentation for any service
-  right from its catalog page
-
-### Helpful Links
-
-- [Backstage Documentation](https://backstage.io/docs)
-- [Customizing Your Homepage](https://backstage.io/docs/getting-started/homepage)
-- [Adding Plugins](https://backstage.io/docs/plugins)
-- [Contributing](https://github.com/backstage/backstage/blob/master/CONTRIBUTING.md)
-
-### How to Edit This Card
-
-This widget is defined in \`packages/app/src/modules/home/homeModule.tsx\`.
-You can update the markdown content there to welcome your team with
-your own links and getting started tips.
-
-To remove this card entirely, delete the getting started widget and
-remove it from the home module's extensions array in this file.
+New repos in the GitHub org appear in the catalog within 15 minutes once they
+contain a \`catalog-info.yaml\`.
 `;
 
 const gettingStartedWidget = HomePageWidgetBlueprint.make({
@@ -39,7 +21,7 @@ const gettingStartedWidget = HomePageWidgetBlueprint.make({
   params: {
     name: 'GettingStarted',
     title: 'Getting Started',
-    description: 'Tips and links to help you get started with Backstage',
+    description: 'What Forge does and where to start',
     components: async () => ({
       Content: () => <MarkdownContent content={content} />,
     }),

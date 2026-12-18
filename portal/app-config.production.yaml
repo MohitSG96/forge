@@ -8,6 +8,9 @@ app:
   # The new frontend system discovers plugin packages from this key at runtime,
   # in the browser. Without it no plugin pages (home, catalog nav, notifications) load.
   packages: all
+  # Pages and home widgets, shared with dev.
+  extensions:
+    $include: app-extensions.yaml
 
 organization:
   name: Forge
