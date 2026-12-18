@@ -138,7 +138,7 @@ fi
 if [[ -n $gh_creds ]]; then
   # The CLI names the file after the App, not the org, so the org is a setting.
   gh_org=$FORGE_GITHUB_ORG
-  before=$(k -n portal get secret github-app -o jsonpath='{.data}' 2>/dev/null | sha256sum)
+  before=$({ k -n portal get secret github-app -o jsonpath='{.data}' 2>/dev/null || true; } | sha256sum)
   k -n portal create secret generic github-app \
     --from-file=credentials.yaml="$gh_creds" --from-literal=org="$gh_org" \
     --dry-run=client -o yaml | k apply -f - >/dev/null
