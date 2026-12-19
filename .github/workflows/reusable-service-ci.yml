@@ -1,13 +1,14 @@
 # The one pipeline every generated service calls (v1: lint, test, build, push, tag bump).
-# Callers pin a tag:  uses: MohitSG96/forge/.github/workflows/reusable-service-ci.yml@ci-v1
+# Callers pin a tag:  uses: MohitSG96/forge/.github/workflows/reusable-service-ci.yml@ci-v1.1
 #
 # Pull requests: lint, test, build, image build without push.
 # Push to main:  the same, then push ghcr.io/<owner>/<service>:<sha> and set image.tag in the
 #                GitOps repo (<env>/<service>/values.yaml). If that file is not on main yet
 #                (the template's GitOps PR is still open), the PR branch gets the tag instead.
 #
-# Org secrets (passed with `secrets: inherit`): FORGE_APP_CLIENT_ID, FORGE_APP_PRIVATE_KEY,
-# the Forge GitHub App, which needs Contents: write on the GitOps repo (ADR 0007).
+# Org secrets FORGE_APP_CLIENT_ID and FORGE_APP_PRIVATE_KEY: the forge-ci GitHub App, which needs
+# Contents: write on the GitOps repo (ADR 0007). Callers pass them by name: `secrets: inherit`
+# only works when caller and this workflow share an owner, and service repos live in another org.
 # Trivy, Cosign and Syft arrive in v2 (roadmap week 5).
 name: reusable-service-ci
 
@@ -40,6 +41,13 @@ on:
         required: false
         type: string
         default: "3.12"
+    secrets:
+      FORGE_APP_CLIENT_ID:
+        description: Client ID of the GitHub App that may write to the GitOps repo
+        required: false
+      FORGE_APP_PRIVATE_KEY:
+        description: Private key of that GitHub App
+        required: false
 
 permissions:
   contents: read
