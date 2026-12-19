@@ -40,10 +40,10 @@ Done when each template creates a repo with Dockerfile, Helm chart, CI and catal
 
 ## Week 4: Custom scaffolder actions
 Done when the Keycloak client, Grafana dashboard and GitOps PR are created automatically by the template.
-- [ ] `forge:keycloak:create-client`
-- [ ] `forge:grafana:create-dashboard` + RED dashboard template
+- [x] `forge:keycloak:create-client` (live-checked: `scripts/check-forge-actions.sh`)
+- [x] `forge:grafana:create-dashboard` + RED dashboard template (live-checked)
 - [ ] `forge:gitops:add-app`
-- [ ] Unit tests + dry-run for all three
+- [x] Unit tests + dry-run for all three (37 tests, msw; template dry-runs)
 
 ## Week 5: More templates + supply chain
 Done when FastAPI, React MFE and library templates exist and Trivy, Cosign and SBOM run in the reusable workflow.
