@@ -48,6 +48,7 @@ Four layers, with Keycloak beside all of them as the single identity provider:
 | Template | Stack | Generates |
 |---|---|---|
 | `nestjs-service` | Node.js 22, NestJS, Prisma, PostgreSQL | REST API with health/readiness probes, Prometheus metrics, Keycloak JWT guard, OpenAPI |
+| `express-service` | Node.js 22, Express 5, TypeScript, Prisma, PostgreSQL | Same contract as NestJS, without the framework: for small services, webhooks and BFFs (ADR 0006) |
 | `fastapi-service` | Python 3.12, FastAPI, SQLAlchemy | Same contract as NestJS |
 | `react-mfe` | React 19, Vite, Module Federation | Remote module with exposed components, shared deps config, preview deploy, registration with the host shell |
 | `ts-library` | TypeScript, tsup | Package published to the private npm registry with semantic-release and changelogs |

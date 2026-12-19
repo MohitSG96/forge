@@ -30,12 +30,13 @@ Done when the portal is deployed by Argo CD, login goes through Keycloak and Git
 - [x] Portal image built and deployed by Argo CD with PostgreSQL 16 (16.16, schema per plugin)
 - [x] TechDocs rendering (the Forge docs, from this repo)
 
-## Week 3: First golden path (NestJS)
-Done when the template creates a repo with Dockerfile, Helm chart, CI and catalog-info, and the service runs in the cluster.
+## Week 3: First golden paths (NestJS, Express)
+Done when each template creates a repo with Dockerfile, Helm chart, CI and catalog-info, and the service runs in the cluster.
 - [ ] Service contract confirmed
 - [ ] `templates/nestjs-service` template + skeleton
+- [ ] `templates/express-service` template + skeleton (ADR 0006)
 - [ ] `reusable-service-ci.yml` v1 (lint, test, build, push, tag bump)
-- [ ] Generated service live through Argo CD
+- [ ] Generated services (one per template) live through Argo CD
 
 ## Week 4: Custom scaffolder actions
 Done when the Keycloak client, Grafana dashboard and GitOps PR are created automatically by the template.
