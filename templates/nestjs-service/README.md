@@ -15,7 +15,7 @@ indistinguishable from `express-service`.
 | `prisma/` | Schema (`Item`) and the initial migration |
 | `Dockerfile` | node:22 slim build, distroless `nodejs22-debian13` runtime, UID 10001, read-only rootfs friendly; digests pinned |
 | `charts/<name>/` | Deployment (+ `migrate` init container), Service (`http`), Ingress (traefik, cert-manager `forge-local-ca`, TLS), HPA, ServiceMonitor, CloudNativePG `Cluster` `<name>-db`; `forge-ca` mounted for `NODE_EXTRA_CA_CERTS` |
-| `.github/workflows/ci.yml` | Only calls `MohitSG96/forge/.github/workflows/reusable-service-ci.yml@ci-v1` |
+| `.github/workflows/ci.yml` | Only calls `MohitSG96/forge/.github/workflows/reusable-service-ci.yml@ci-v1.1` |
 | `catalog-info.yaml` | Component + API `<name>-api` (definition from the committed `openapi.json`) |
 | `docs/`, `mkdocs.yml` | TechDocs |
 | `package.json`, `pnpm-lock.yaml` | pnpm 12 (pinned via `packageManager`), exact dependency versions, committed lockfile |
