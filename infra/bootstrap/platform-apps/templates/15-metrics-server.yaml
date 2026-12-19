@@ -1,0 +1,24 @@
+# Wave 1: metrics-server serves the resource metrics API (metrics.k8s.io), which the HPA in
+# every service chart reads (service contract). Without it the HPA reports FailedGetResourceMetric
+# and Argo CD marks the service Degraded.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+{{ include "forge.meta" (list "metrics-server" "1") }}
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  source:
+    repoURL: https://kubernetes-sigs.github.io/metrics-server/
+    chart: metrics-server
+    targetRevision: {{ .Values.versions.metricsServer }}
+    helm:
+      valuesObject:
+        args:
+          # kind kubelets serve self-signed certificates. Cloud mode (EKS) drops this flag.
+          - --kubelet-insecure-tls
+        resources:
+          requests: { cpu: 10m, memory: 32Mi }
+          limits: { memory: 128Mi }
+  {{- include "forge.syncPolicy" . | nindent 2 }}
