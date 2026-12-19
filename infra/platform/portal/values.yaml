@@ -1,6 +1,6 @@
 domain: forge.localtest.me # overridden by platform-apps
-# Catalog location of the Forge system (repo-root catalog-info.yaml at the tracked revision).
-catalogUrl: https://github.com/MohitSG96/forge/blob/main/catalog-info.yaml
+# The Forge repo at the revision Argo CD tracks: catalog-info.yaml and templates/ are read from here.
+repoBlobUrl: https://github.com/MohitSG96/forge/blob/main
 
 # Local development: built by `make portal-image` and loaded into kind (never pulled).
 # CI will publish to GHCR later; then this becomes ghcr.io/... with a commit-SHA tag.

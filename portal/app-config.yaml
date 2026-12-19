@@ -101,6 +101,11 @@ catalog:
     pullRequestBranchName: backstage-integration
   rules:
     - allow: [Component, System, API, Resource, Location]
+    # Templates only from this checkout's templates/ folder.
+    - allow: [Template]
+      locations:
+        - type: file
+          pattern: '**/templates/*/template.yaml'
   locations:
     - type: file
       target: ../../catalog/org.yaml
@@ -109,6 +114,8 @@ catalog:
     # The Forge system and its TechDocs, straight from this checkout.
     - type: file
       target: ../../../catalog-info.yaml
+    - type: file
+      target: ../../../templates/*/template.yaml
 
 kubernetes:
   # see https://backstage.io/docs/features/kubernetes/configuration for kubernetes configuration options

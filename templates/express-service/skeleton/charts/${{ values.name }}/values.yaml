@@ -1,0 +1,50 @@
+# Defaults for ${{ values.name }}. The GitOps repo (dev-forge-tiger/forge-gitops,
+# <env>/${{ values.name }}/values.yaml) overrides image.tag, ingress.host, oidc and database
+# per environment; see the service contract, "Helm chart values".
+
+image:
+  repository: ghcr.io/${{ values.repoOwner }}/${{ values.name }}
+  tag: ""                 # git SHA, set by CI in the GitOps repo; defaults to appVersion
+  pullPolicy: IfNotPresent
+
+# app.kubernetes.io/part-of
+system: ${{ values.system }}
+
+logLevel: info
+
+service:
+  port: 80
+
+ingress:
+  enabled: true
+  host: ${{ values.name }}.dev.${{ values.domain }}
+  clusterIssuer: forge-local-ca
+
+oidc:
+  issuerUrl: https://keycloak.${{ values.domain }}/realms/forge
+  audience: ${{ values.name }}    # Keycloak client ID
+
+database:
+  # CloudNativePG Cluster <name>-db. The app reads DATABASE_URL from Secret <name>-db-app (key
+  # uri) and an init container applies Prisma migrations before the app starts.
+  enabled: true
+  instances: 1
+  storage: 1Gi
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 128Mi
+  limits:
+    cpu: 500m
+    memory: 384Mi
+
+autoscaling:
+  enabled: true
+  minReplicas: 1
+  maxReplicas: 3
+  targetCPUUtilizationPercentage: 70
+
+serviceMonitor:
+  enabled: true
+  interval: 30s

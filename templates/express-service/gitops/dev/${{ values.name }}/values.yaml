@@ -1,0 +1,12 @@
+# Helm values for ${{ values.name }} in dev (service contract, "Helm chart values").
+# CI replaces image.tag with the git SHA of each build on main.
+image:
+  repository: ghcr.io/${{ values.repoOwner }}/${{ values.name }}
+  tag: "pending"
+ingress:
+  host: ${{ values.name }}.dev.${{ values.domain }}
+oidc:
+  issuerUrl: https://keycloak.${{ values.domain }}/realms/forge
+  audience: ${{ values.name }}
+database:
+  enabled: true

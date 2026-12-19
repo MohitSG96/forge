@@ -1,0 +1,22 @@
+// Database schema. Change it, then run `pnpm db:migrate --name <change>` against a local
+// PostgreSQL to create a migration; the chart's init container applies pending migrations.
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js" // compiled output runs on plain Node.js
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Item {
+  id        String   @id @default(uuid())
+  name      String
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  @@map("items")
+}
