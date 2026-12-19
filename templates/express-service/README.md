@@ -24,16 +24,18 @@ Express-specific: `createApp()` takes its dependencies (database, token verifier
 inject an in-memory store and a local JWKS; `requireRole()` middleware per route; zod request
 validation; a hand-written OpenAPI 3.1 document built from the zod schemas; `swagger-ui-express`.
 
-**GitOps pull request** to `dev-forge-tiger/forge-gitops` (branch `add-<name>-dev`) adding
-`dev/<name>/config.yaml` and `dev/<name>/values.yaml` (image tag `pending` until CI's first
-build on `main`), which the `services` ApplicationSet turns into Argo CD app `<name>-dev` in
-namespace `<team>-dev`.
+**Keycloak client** `<name>` (`forge:keycloak:create-client`): public client with PKCE, client
+roles `<name>:read` and `<name>:write` mapped to the owning team's group.
+
+**GitOps pull request** (`forge:gitops:add-app`) to `dev-forge-tiger/forge-gitops` (branch
+`add-<name>-dev`) adding `dev/<name>/config.yaml` and `dev/<name>/values.yaml` (image tag
+`pending` until CI's first build on `main`), which the `services` ApplicationSet turns into
+Argo CD app `<name>-dev` in namespace `<team>-dev`.
+
+**Grafana dashboard** `<name> (RED)` (`forge:grafana:create-dashboard`) in folder `Services`.
 
 **Catalog registration** of `catalog-info.yaml`.
 
-Not yet (week 4): Keycloak client and roles (`forge:keycloak:create-client`), Grafana dashboard
-(`forge:grafana:create-dashboard`). Until then the `<name>` client and its roles must exist in
-realm `forge` for `/items` to accept tokens.
 
 ## Parameters
 
@@ -48,16 +50,16 @@ realm `forge` for `/items` to accept tokens.
 ## How to test it
 
 With the portal backend running locally (`cd portal && GITHUB_TOKEN=placeholder yarn workspace
-backend start`; the placeholder is only needed because the pull-request action builds its client
-before honouring dry-run):
+backend start`): the Keycloak, GitOps and Grafana steps only log what they would do, including
+the GitOps `values.yaml`):
 
 ```sh
 node scripts/render-template.mjs templates/express-service /tmp/out my-svc   # scaffolder dry-run API
-cd /tmp/out && mv gitops /tmp/out-gitops      # the GitOps entry is not part of the service repo
+cd /tmp/out
 pnpm install --frozen-lockfile && pnpm lint && pnpm test && pnpm build
 docker build .
 helm lint charts/my-svc
-helm template my-svc charts/my-svc -f /tmp/out-gitops/dev/my-svc/values.yaml \
+helm template my-svc charts/my-svc --set ingress.host=my-svc.dev.forge.localtest.me \
   | kubeconform -strict -summary -schema-location default \
     -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
 ```
@@ -65,8 +67,8 @@ helm template my-svc charts/my-svc -f /tmp/out-gitops/dev/my-svc/values.yaml \
 ## Maintaining
 
 - Files shared with `nestjs-service` must stay byte-identical (chart, Dockerfile, CI caller,
-  `src/{config,logger,metrics,service}.ts`, `src/auth/jwt.ts`, `src/items/schema.ts`, `prisma/`,
-  `gitops/`). Check with `diff -r` before merging a contract change.
+  `src/{config,logger,metrics,service}.ts`, `src/auth/jwt.ts`, `src/items/schema.ts`, `prisma/`)
+  and `template.yaml` steps. Check with `diff -r` before merging a contract change.
 - `pnpm-lock.yaml` and `openapi.json` are generated from a render: render, run `pnpm install`
   (and `pnpm openapi`), copy them back; in `openapi.json` put `${{ values.name }}` and
   `${{ values.description | dump }}` back into `info`. The lockfile and `charts/*/templates/**`
