@@ -9,10 +9,12 @@ on:
 
 jobs:
   ci:
-    uses: MohitSG96/forge/.github/workflows/reusable-service-ci.yml@ci-v1
+    uses: MohitSG96/forge/.github/workflows/reusable-service-ci.yml@ci-v1.1
     with:
       service-name: ${{ values.name }}
       language: node
       gitops-repo: dev-forge-tiger/forge-gitops
-    secrets: inherit
+    secrets:
+      FORGE_APP_CLIENT_ID: ${{ '${{' }} secrets.FORGE_APP_CLIENT_ID }}
+      FORGE_APP_PRIVATE_KEY: ${{ '${{' }} secrets.FORGE_APP_PRIVATE_KEY }}
     permissions: { contents: read, packages: write }

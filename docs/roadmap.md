@@ -33,17 +33,17 @@ Done when the portal is deployed by Argo CD, login goes through Keycloak and Git
 ## Week 3: First golden paths (NestJS, Express)
 Done when each template creates a repo with Dockerfile, Helm chart, CI and catalog-info, and the service runs in the cluster.
 - [x] Service contract confirmed (Helm values and GitOps entry added; ADR 0007)
-- [ ] `templates/nestjs-service` template + skeleton
-- [ ] `templates/express-service` template + skeleton (ADR 0006)
-- [ ] `reusable-service-ci.yml` v1 (lint, test, build, push, tag bump)
-- [ ] Generated services (one per template) live through Argo CD
+- [x] `templates/nestjs-service` template + skeleton (`orders-api` created from the portal)
+- [x] `templates/express-service` template + skeleton (ADR 0006; `product` created from the portal)
+- [x] `reusable-service-ci.yml` v1 (lint, test, build, push, tag bump; tag `ci-v1.1`)
+- [x] Generated services (one per template) live through Argo CD (`orders-api`, `product`; see metrics.md)
 
 ## Week 4: Custom scaffolder actions
 Done when the Keycloak client, Grafana dashboard and GitOps PR are created automatically by the template.
-- [ ] `forge:keycloak:create-client`
-- [ ] `forge:grafana:create-dashboard` + RED dashboard template
-- [ ] `forge:gitops:add-app`
-- [ ] Unit tests + dry-run for all three
+- [x] `forge:keycloak:create-client` (live-checked: `scripts/check-forge-actions.sh`)
+- [x] `forge:grafana:create-dashboard` + RED dashboard template (live-checked)
+- [x] `forge:gitops:add-app` (opened forge-gitops PRs for both services)
+- [x] Unit tests + dry-run for all three (37 tests, msw; template dry-runs)
 
 ## Week 5: More templates + supply chain
 Done when FastAPI, React MFE and library templates exist and Trivy, Cosign and SBOM run in the reusable workflow.
