@@ -1,7 +1,6 @@
 # Service contract
 
-**Status:** Draft. Proposed defaults, to be confirmed while building the first golden path
-(week 3). Changes after that need an ADR and must be applied to every template.
+**Status:** Confirmed in week 3. Changes need an ADR and must be applied to every template.
 
 This is what the platform (Helm chart, Prometheus, Grafana dashboard, Keycloak, Argo CD,
 Backstage) assumes about every scaffolded service. `nestjs-service`, `express-service` and
@@ -36,12 +35,41 @@ Backstage) assumes about every scaffolded service. `nestjs-service`, `express-se
 Kubernetes Secret), plus service-specific vars documented in the service README.
 
 ## Kubernetes
-- Namespace: `<team>-<env>` (preview: `pr-<number>`)
+- Namespace: `<team>-<env>`, where `<team>` is the owning group's name (preview: `pr-<number>`)
 - Labels: `app.kubernetes.io/name`, `app.kubernetes.io/part-of: <system>`,
   `app.kubernetes.io/version`, `backstage.io/kubernetes-id: <name>`
 - Ingress: class `traefik`, host `<name>.<env>.forge.localtest.me` locally ([ADR 0002](../adr/0002-local-ingress-domain.md)), TLS via cert-manager; no controller-specific annotations except Traefik's
 - Resources: requests and limits always set; HPA on CPU (min 1, max 3 by default)
 - ServiceMonitor selects the Service by `app.kubernetes.io/name`, port name `http`
+- Trust: the chart mounts the ConfigMap `forge-ca` (key `ca.crt`, distributed to every
+  namespace by trust-manager, optional) and points the runtime at it (Node:
+  `NODE_EXTRA_CA_CERTS`; Python: `SSL_CERT_FILE`), so JWKS calls to Keycloak work with the local CA
+
+## Helm chart values (the interface GitOps and CI write to)
+Every service chart lives at `charts/<name>/` and accepts at least:
+```yaml
+image:
+  repository: ghcr.io/<org>/<name>
+  tag: <git sha>            # CI bumps this in the GitOps repo
+ingress:
+  host: <name>.<env>.forge.localtest.me
+oidc:
+  issuerUrl: https://keycloak.forge.localtest.me/realms/forge
+  audience: <name>          # Keycloak client ID
+database:
+  enabled: true             # CloudNativePG Cluster <name>-db; DATABASE_URL from Secret <name>-db-app, key uri
+resources: {}               # requests and limits; chart defaults are set
+autoscaling: { minReplicas: 1, maxReplicas: 3, targetCPUUtilizationPercentage: 70 }
+```
+
+## GitOps entry ([ADR 0007](../adr/0007-service-delivery-gitops-repo.md))
+In `dev-forge-tiger/forge-gitops`, one folder per service and environment:
+```
+<env>/<name>/config.yaml   # name, team, repoURL, chartPath, targetRevision
+<env>/<name>/values.yaml   # Helm values above; CI updates image.tag
+```
+An ApplicationSet turns each folder into the Argo CD Application `<name>-<env>` in
+namespace `<team>-<env>`, project `services`.
 
 ## Catalog (`catalog-info.yaml`)
 ```yaml

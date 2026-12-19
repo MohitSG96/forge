@@ -195,8 +195,10 @@ trap 'rm -f "$oidc_values"' EXIT
   echo "      rootCA: |"
   sed 's/^/        /' "$CA_DIR/ca.crt"
 } > "$oidc_values"
-helm --kube-context "$CONTEXT" upgrade --install argocd argo-cd \
-  --repo https://argoproj.github.io/argo-helm --version "$ARGOCD_CHART_VERSION" \
+# shellcheck source=lib/charts.sh
+source "$ROOT/scripts/lib/charts.sh"
+argocd_chart=$(fetch_chart https://argoproj.github.io/argo-helm argo-cd "$ARGOCD_CHART_VERSION")
+helm --kube-context "$CONTEXT" upgrade --install argocd "$argocd_chart" \
   --namespace argocd -f "$ROOT/infra/bootstrap/argocd-values.yaml" -f "$oidc_values" \
   --set global.domain="argocd.$FORGE_DOMAIN" \
   --wait --timeout 10m >/dev/null
@@ -230,7 +232,11 @@ spec:
       prune: true
       selfHeal: true
 EOF
-echo "  applied"
+# Re-read the repo now: on a re-run the root app may still show the old revision as healthy.
+k -n argocd annotate applications.argoproj.io platform argocd.argoproj.io/refresh=hard --overwrite >/dev/null
+want_sha=$(git ls-remote "$FORGE_REPO_URL" "$FORGE_REVISION" "refs/heads/$FORGE_REVISION" 2>/dev/null | awk 'NR==1{print $1}')
+[[ $FORGE_REVISION =~ ^[0-9a-f]{40}$ ]] && want_sha=$FORGE_REVISION
+echo "  applied (${FORGE_REVISION} = ${want_sha:-unresolved})"
 
 if (( FORGE_WAIT > 0 )); then
   log "Waiting up to ${FORGE_WAIT}s for all applications to be Synced/Healthy"
@@ -240,6 +246,9 @@ if (( FORGE_WAIT > 0 )); then
       -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.sync.status}{" "}{.status.health.status}{"\n"}{end}' 2>/dev/null || true)
     pending=$(awk 'NF && !($2=="Synced" && $3=="Healthy")' <<<"$status")
     count=$(grep -c . <<<"$status" || true)
+    # Only trust the result once the root app has rendered the requested commit.
+    root_sha=$(k -n argocd get applications.argoproj.io platform -o jsonpath='{.status.sync.revision}' 2>/dev/null || true)
+    if [[ -n $want_sha && $root_sha != "$want_sha" ]]; then pending="platform(revision ${root_sha:0:7}, want ${want_sha:0:7})"; fi
     if [[ -z $pending && $count -gt 1 ]]; then echo "  all $count applications Synced/Healthy"; break; fi
     if [[ $pending != "$last" ]]; then
       echo "  [$(date +%T)] waiting on: $(awk '{printf "%s(%s/%s) ", $1, $2, $3}' <<<"$pending")"

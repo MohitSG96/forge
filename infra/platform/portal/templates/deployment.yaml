@@ -44,8 +44,8 @@ spec:
           env:
             - name: FORGE_DOMAIN
               value: {{ .Values.domain | quote }}
-            - name: FORGE_CATALOG_URL
-              value: {{ .Values.catalogUrl | quote }}
+            - name: FORGE_REPO_BLOB_URL
+              value: {{ .Values.repoBlobUrl | quote }}
             # Trust the local CA for Keycloak, GitHub-independent HTTPS inside the cluster.
             - name: NODE_EXTRA_CA_CERTS
               value: /etc/forge-ca/ca.crt

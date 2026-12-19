@@ -1,0 +1,132 @@
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: nestjs-service
+  title: NestJS service
+  description: >-
+    A NestJS 12 REST API on Node.js 22 with PostgreSQL (Prisma), Keycloak JWT auth, Prometheus
+    metrics, OpenAPI docs, a Helm chart and CI, deployed to dev by Argo CD.
+  tags: [nodejs, typescript, nestjs, postgresql, recommended]
+spec:
+  owner: group:platform
+  type: service
+
+  parameters:
+    - title: Service
+      required: [name, description, owner, system]
+      properties:
+        name:
+          title: Name
+          type: string
+          description: Lowercase kebab-case. Used for the repo, image, Kubernetes resources and Keycloak client.
+          pattern: '^[a-z][a-z0-9-]{1,38}[a-z0-9]$'
+          ui:autofocus: true
+        description:
+          title: Description
+          type: string
+          description: One sentence on what the service does.
+          maxLength: 200
+        owner:
+          title: Owner
+          type: string
+          description: The team that owns the service. Its name becomes the namespace prefix (<team>-dev).
+          ui:field: OwnerPicker
+          ui:options:
+            catalogFilter:
+              kind: [Group]
+        system:
+          title: System
+          type: string
+          description: The system the service belongs to.
+          ui:field: EntityPicker
+          ui:options:
+            catalogFilter:
+              kind: [System]
+            defaultKind: System
+    - title: Repository
+      required: [repoUrl]
+      properties:
+        repoUrl:
+          title: Repository
+          type: string
+          description: Use the service name as the repository name.
+          ui:field: RepoUrlPicker
+          ui:options:
+            allowedHosts: [github.com]
+            allowedOwners: [dev-forge-tiger]
+
+  steps:
+    - id: fetch
+      name: Generate the service
+      action: fetch:template
+      input:
+        url: ./skeleton
+        # Helm and lockfile contents must not go through Nunjucks; their paths still do.
+        copyWithoutTemplating:
+          - charts/*/templates/**
+          - pnpm-lock.yaml
+        values:
+          name: ${{ parameters.name }}
+          description: ${{ parameters.description }}
+          owner: ${{ parameters.owner }}
+          team: ${{ parameters.owner | parseEntityRef | pick('name') }}
+          system: ${{ parameters.system | parseEntityRef | pick('name') }}
+          repoOwner: ${{ (parameters.repoUrl | parseRepoUrl).owner }}
+          repoName: ${{ (parameters.repoUrl | parseRepoUrl).repo }}
+          domain: forge.localtest.me
+
+    - id: publish
+      name: Create the GitHub repository
+      action: publish:github
+      input:
+        repoUrl: ${{ parameters.repoUrl }}
+        description: ${{ parameters.description }}
+        repoVisibility: public
+        defaultBranch: main
+        protectDefaultBranch: true
+        requiredApprovingReviewCount: 0
+
+    - id: fetch-gitops
+      name: Generate the GitOps entry
+      action: fetch:template
+      input:
+        url: ./gitops
+        targetPath: gitops
+        values:
+          name: ${{ parameters.name }}
+          team: ${{ parameters.owner | parseEntityRef | pick('name') }}
+          repoOwner: ${{ (parameters.repoUrl | parseRepoUrl).owner }}
+          repoName: ${{ (parameters.repoUrl | parseRepoUrl).repo }}
+          domain: forge.localtest.me
+
+    - id: gitops-pr
+      name: Open the GitOps pull request
+      action: publish:github:pull-request
+      input:
+        repoUrl: github.com?owner=dev-forge-tiger&repo=forge-gitops
+        branchName: add-${{ parameters.name }}-dev
+        sourcePath: gitops
+        title: Add ${{ parameters.name }} to dev
+        description: |
+          Deploys `${{ parameters.name }}` to the `dev` environment (namespace
+          `${{ parameters.owner | parseEntityRef | pick('name') }}-dev`), created from the
+          `nestjs-service` golden path. The image tag stays `pending` until the service's
+          first CI run on `main` bumps it.
+        update: true
+
+    - id: register
+      name: Register in the catalog
+      action: catalog:register
+      input:
+        repoContentsUrl: ${{ steps.publish.output.repoContentsUrl }}
+        catalogInfoPath: /catalog-info.yaml
+
+  output:
+    links:
+      - title: Repository
+        url: ${{ steps.publish.output.remoteUrl }}
+      - title: GitOps pull request
+        url: ${{ steps['gitops-pr'].output.remoteUrl }}
+      - title: Open in catalog
+        icon: catalog
+        entityRef: ${{ steps.register.output.entityRef }}
