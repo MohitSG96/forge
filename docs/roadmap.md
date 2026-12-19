@@ -36,7 +36,7 @@ Done when each template creates a repo with Dockerfile, Helm chart, CI and catal
 - [x] `templates/nestjs-service` template + skeleton (`orders-api` created from the portal)
 - [x] `templates/express-service` template + skeleton (ADR 0006; `product` created from the portal)
 - [x] `reusable-service-ci.yml` v1 (lint, test, build, push, tag bump; tag `ci-v1.1`)
-- [ ] Generated services (one per template) live through Argo CD
+- [x] Generated services (one per template) live through Argo CD (`orders-api`, `product`; see metrics.md)
 
 ## Week 4: Custom scaffolder actions
 Done when the Keycloak client, Grafana dashboard and GitOps PR are created automatically by the template.
