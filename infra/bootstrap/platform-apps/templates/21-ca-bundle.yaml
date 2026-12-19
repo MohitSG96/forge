@@ -1,0 +1,14 @@
+# Wave 2: the Bundle itself (needs the trust-manager CRD from wave 1).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+{{ include "forge.meta" (list "ca-bundle" "2") }}
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cert-manager
+  source:
+    repoURL: {{ .Values.repoURL }}
+    targetRevision: {{ .Values.targetRevision }}
+    path: infra/platform/trust
+  {{- include "forge.syncPolicy" . | nindent 2 }}

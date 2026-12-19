@@ -10,3 +10,4 @@ New ADR: `/new-adr` skill, or copy [0000-template.md](0000-template.md).
 | [0004](0004-local-platform-components.md) | Local platform components (Keycloak operator, CloudNativePG, Alloy) | Accepted |
 | [0005](0005-portal-deployment-and-sso.md) | Portal deployment and single sign-on | Accepted |
 | [0006](0006-express-golden-path.md) | Express.js golden path alongside NestJS | Accepted |
+| [0007](0007-service-delivery-gitops-repo.md) | Service delivery through a GitOps repo in the GitHub org | Accepted |
