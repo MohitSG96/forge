@@ -111,11 +111,16 @@ ensure_secret monitoring grafana-admin generic grafana-admin \
   --from-literal=admin-user=admin --from-literal=admin-password="$(rand)"
 # Keycloak realm secrets: demo user + one client secret per OIDC client (realm import placeholders)
 ensure_keys keycloak forge-realm-secrets demo-user-password \
-  portal-client-secret argocd-client-secret grafana-client-secret
+  portal-client-secret argocd-client-secret grafana-client-secret scaffolder-client-secret
 # ...copied into each consuming app's namespace
 ensure_keys portal portal-secrets auth-session-secret
 k -n portal patch secret portal-secrets --type merge -p "{\"stringData\":{\"keycloak-client-secret\":\"$(secret_value keycloak forge-realm-secrets portal-client-secret)\"}}" >/dev/null
 echo "  secret portal/portal-secrets: keycloak-client-secret synced"
+# forge-scaffolder service account for forge:keycloak:create-client (ADR 0008)
+k -n portal patch secret portal-secrets --type merge --patch-file /dev/stdin >/dev/null <<JSON
+{"stringData":{"keycloak-scaffolder-client-secret":"$(secret_value keycloak forge-realm-secrets scaffolder-client-secret)"}}
+JSON
+echo "  secret portal/portal-secrets: keycloak-scaffolder-client-secret synced"
 copy_secret argocd argocd-oidc "clientSecret=$(secret_value keycloak forge-realm-secrets argocd-client-secret)" \
   -- app.kubernetes.io/part-of=argocd
 copy_secret monitoring grafana-oidc \
@@ -260,6 +265,40 @@ if (( FORGE_WAIT > 0 )); then
     fi
     sleep 10
   done
+fi
+
+# Grafana service account for forge:grafana:create-dashboard (ADR 0008). Grafana has no
+# declarative service accounts, so this step makes one through the API, idempotently: a token
+# that still works is kept, otherwise a new one replaces it. Needs Grafana up (after the wait).
+if (( FORGE_WAIT > 0 )); then
+  log "Grafana service account forge-scaffolder"
+  g_url="https://grafana.$FORGE_DOMAIN"
+  g_auth="$(secret_value monitoring grafana-admin admin-user):$(secret_value monitoring grafana-admin admin-password)"
+  gcurl() { curl -fsS --retry 5 --retry-all-errors --cacert "$CA_DIR/ca.crt" -K - "$@" <<<"user = \"$g_auth\""; }
+  token=$(secret_value portal portal-secrets grafana-scaffolder-token)
+  if [[ -n $token ]] && curl -fsS -o /dev/null --cacert "$CA_DIR/ca.crt" -K - "$g_url/api/search?limit=1" \
+      <<<"header = \"Authorization: Bearer $token\"" 2>/dev/null; then
+    echo "  token in portal/portal-secrets still valid"
+  else
+    sa_id=$(gcurl "$g_url/api/serviceaccounts/search?query=forge-scaffolder" \
+      | python3 -c 'import json,sys; print(next((a["id"] for a in json.load(sys.stdin)["serviceAccounts"] if a["name"] == "forge-scaffolder"), ""))')
+    if [[ -z $sa_id ]]; then
+      sa_id=$(gcurl -X POST -H 'Content-Type: application/json' "$g_url/api/serviceaccounts" \
+        -d '{"name":"forge-scaffolder","role":"Editor"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+      echo "  created service account (id $sa_id)"
+    fi
+    token=$(gcurl -X POST -H 'Content-Type: application/json' "$g_url/api/serviceaccounts/$sa_id/tokens" \
+      -d "{\"name\":\"portal-$(date +%Y%m%d%H%M%S)\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["key"])')
+    k -n portal patch secret portal-secrets --type merge --patch-file /dev/stdin >/dev/null <<JSON
+{"stringData":{"grafana-scaffolder-token":"$token"}}
+JSON
+    unset token
+    echo "  new token stored in portal/portal-secrets"
+    if k -n portal get deployment forge-portal >/dev/null 2>&1; then
+      k -n portal rollout restart deployment forge-portal >/dev/null
+      echo "  deployment portal/forge-portal restarted to load it"
+    fi
+  fi
 fi
 
 cat <<EOF

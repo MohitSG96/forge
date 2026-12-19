@@ -18,5 +18,6 @@ nav:
       - 0005 Portal and SSO: adr/0005-portal-deployment-and-sso.md
       - 0006 Express golden path: adr/0006-express-golden-path.md
       - 0007 Service delivery: adr/0007-service-delivery-gitops-repo.md
+      - 0008 Scaffolder actions: adr/0008-scaffolder-actions-credentials.md
   - Demo script: demo-script.md
   - Metrics: metrics.md
