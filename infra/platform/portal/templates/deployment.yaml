@@ -61,6 +61,11 @@ spec:
               valueFrom: { secretKeyRef: { name: portal-secrets, key: keycloak-client-secret } }
             - name: AUTH_SESSION_SECRET
               valueFrom: { secretKeyRef: { name: portal-secrets, key: auth-session-secret } }
+            # Credentials of the forge:* scaffolder actions (ADR 0008), created by bootstrap.
+            - name: KEYCLOAK_SCAFFOLDER_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: portal-secrets, key: keycloak-scaffolder-client-secret, optional: true } }
+            - name: GRAFANA_SCAFFOLDER_TOKEN
+              valueFrom: { secretKeyRef: { name: portal-secrets, key: grafana-scaffolder-token, optional: true } }
             - name: GITHUB_ORG
               valueFrom: { secretKeyRef: { name: github-app, key: org, optional: true } }
           readinessProbe:
