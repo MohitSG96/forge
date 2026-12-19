@@ -3,12 +3,15 @@
 repoURL: https://github.com/MohitSG96/forge.git
 targetRevision: main
 domain: forge.localtest.me # ADR 0002
+# Argo CD Applications + Helm values for scaffolded services (ADR 0007)
+gitopsRepoURL: https://github.com/dev-forge-tiger/forge-gitops.git
 
 # Pinned upstream versions. Bump deliberately, one at a time.
 versions:
   prometheusOperatorCrds: 34.0.0
   traefik: 43.3.0
   certManager: v1.21.3
+  trustManager: v0.26.0
   cloudnativePg: 0.30.0
   keycloakOperator: 26.8.3
   kubePrometheusStack: 96.5.0

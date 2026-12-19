@@ -9,14 +9,14 @@ section of `docs/architecture/overview.md` first.
 ## You own
 - `.github/workflows/reusable-service-ci.yml` (`on: workflow_call`), versioned by tag so
   generated repos pin `uses: <org>/forge/.github/workflows/reusable-service-ci.yml@vX`
-- Tag-bump and promotion automation into `gitops/`
+- Tag-bump and promotion automation into `dev-forge-tiger/forge-gitops` (ADR 0007)
 
 ## Pipeline contract
 1. **Pull request:** lint + typecheck -> unit tests (Jest/Vitest/pytest by `language` input)
    -> Buildx image build -> Trivy (fail on HIGH,CRITICAL, ignore-unfixed configurable)
    -> preview env in namespace `pr-<number>`.
 2. **Merge to main:** push `ghcr.io/<owner>/<service>:<sha>` -> Cosign keyless sign (OIDC,
-   `id-token: write`) -> Syft SBOM attached as attestation -> bump tag in `gitops/dev`.
+   `id-token: write`) -> Syft SBOM attached as attestation -> bump tag in `forge-gitops` `dev/<name>/values.yaml`.
 3. **Argo CD:** dev syncs; smoke tests + health gate; promotion PR moves the tag to prod;
    failure rolls back to the last good SHA.
 

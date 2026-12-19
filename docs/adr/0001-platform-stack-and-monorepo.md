@@ -21,5 +21,6 @@ public monorepo; generated services live in their own repos.
 
 ## Consequences
 - The in-repo `gitops/` folder doubles as the GitOps repo; Argo CD watches a path in this repo.
+  (Amended by [ADR 0007](0007-service-delivery-gitops-repo.md): service GitOps moved to `dev-forge-tiger/forge-gitops`.)
   Splitting it out later is a follow-up ADR.
 - Single portal replica; no HA.
