@@ -15,7 +15,10 @@ be safe to run twice (CLAUDE.md: idempotent, dry-run).
 2. **Keycloak: service account `forge-scaffolder`**, a confidential client in realm `forge`
    with client credentials only. Its service account has the realm-management roles
    `manage-clients`, `view-clients`, `query-clients`, `query-groups` and `view-users`; it cannot
-   manage the realm, users or groups. The client is part of the realm import; bootstrap
+   manage the realm or users. To grant a service's roles to its team, it also gets Keycloak
+   fine-grained admin permissions (FGAP v2): `view` and `manage` on Groups and `map-roles` on
+   Clients. FGAP v2 cannot be expressed in the realm import, so bootstrap creates the policy and
+   both permissions through the Admin API, idempotently. The client is part of the realm import; bootstrap
    generates its secret and copies it into `portal/portal-secrets`. The client has the
    `kc-admin-api` default client scope: since Keycloak 26.8.2 (CVE-2026-19688) the Admin API
    rejects tokens without that scope and audience, even with the right roles.
@@ -34,6 +37,8 @@ be safe to run twice (CLAUDE.md: idempotent, dry-run).
    instead of a second skeleton per template.
 
 ## Alternatives considered
+- **`manage-users` for the service account:** one line in the realm import, but the portal
+  could then create users and reset passwords anywhere in the realm. Rejected for FGAP v2.
 - **Keycloak admin user (master realm) for the portal:** one credential for everything,
   but it could change any realm. Rejected.
 - **Keycloak Operator `KeycloakOIDCClient` CRs written to GitOps:** declarative, but a

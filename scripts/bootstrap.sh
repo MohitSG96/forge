@@ -267,6 +267,42 @@ if (( FORGE_WAIT > 0 )); then
   done
 fi
 
+# Keycloak fine-grained admin permissions (FGAP v2) for forge-scaffolder (ADR 0008): view and
+# manage groups and map client roles, so forge:keycloak:create-client can grant a service's
+# roles to its team without the realm-wide manage-users role. The realm import cannot express
+# FGAP v2, so this step uses the Admin API with the initial admin, idempotently.
+if (( FORGE_WAIT > 0 )); then
+  log "Keycloak admin permissions for forge-scaffolder"
+  kc_url="https://keycloak.$FORGE_DOMAIN"
+  kc_admin_token=$(curl -fsS --retry 5 --retry-all-errors --cacert "$CA_DIR/ca.crt" -K - \
+    "$kc_url/realms/master/protocol/openid-connect/token" <<<"data = \"grant_type=password&client_id=admin-cli&username=$(secret_value keycloak keycloak-initial-admin username)&password=$(secret_value keycloak keycloak-initial-admin password)\"" \
+    | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+  kc() { curl -fsS --cacert "$CA_DIR/ca.crt" -K - -H 'Content-Type: application/json' "$@" <<<"header = \"Authorization: Bearer $kc_admin_token\""; }
+  kc_realm="$kc_url/admin/realms/forge"
+  jfield() { python3 -c "import json,sys; d=json.load(sys.stdin); print(next((x[\"$1\"] for x in (d if isinstance(d, list) else [d]) if x.get(\"name\", x.get(\"clientId\")) == \"$2\"), \"\"))"; }
+  if [[ $(kc "$kc_realm" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("adminPermissionsEnabled", False))') != True ]]; then
+    kc -X PUT "$kc_realm" -d '{"adminPermissionsEnabled":true}'
+    echo "  admin permissions enabled on realm forge"
+  fi
+  ap=$(kc "$kc_realm/clients?clientId=admin-permissions" | jfield id admin-permissions)
+  sc=$(kc "$kc_realm/clients?clientId=forge-scaffolder" | jfield id forge-scaffolder)
+  authz="$kc_realm/clients/$ap/authz/resource-server"
+  if [[ -z $(kc "$authz/policy?name=forge-scaffolder&exact=true" | jfield id forge-scaffolder) ]]; then
+    kc -X POST "$authz/policy/client" -o /dev/null \
+      -d "{\"name\":\"forge-scaffolder\",\"logic\":\"POSITIVE\",\"clients\":[\"$sc\"]}"
+    echo "  policy forge-scaffolder created"
+  fi
+  for perm in "forge-scaffolder-groups Groups view,manage" "forge-scaffolder-clients Clients map-roles"; do
+    read -r pname ptype pscopes <<<"$perm"
+    if [[ -z $(kc "$authz/permission?name=$pname&exact=true" | jfield id "$pname") ]]; then
+      kc -X POST "$authz/permission/scope" -o /dev/null -d "$(python3 -c 'import json,sys; print(json.dumps({"name":sys.argv[1],"resourceType":sys.argv[2],"scopes":sys.argv[3].split(","),"policies":["forge-scaffolder"]}))' "$pname" "$ptype" "$pscopes")"
+      echo "  permission $pname ($ptype: $pscopes) created"
+    fi
+  done
+  unset kc_admin_token
+  echo "  forge-scaffolder may manage groups and map client roles"
+fi
+
 # Grafana service account for forge:grafana:create-dashboard (ADR 0008). Grafana has no
 # declarative service accounts, so this step makes one through the API, idempotently: a token
 # that still works is kept, otherwise a new one replaces it. Needs Grafana up (after the wait).
