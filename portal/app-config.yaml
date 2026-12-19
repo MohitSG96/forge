@@ -129,3 +129,21 @@ permission:
 mcpActions:
   name: 'Forge' # defaults to "backstage"
   description: 'Tools for managing your software catalog, creating new services from templates, and exploring your developer portal' # optional
+
+# Forge scaffolder actions (plugins/scaffolder-forge-actions, schema in its config.d.ts).
+# Every key is optional: without the secrets the portal starts and dry-runs work; a real
+# run of an action fails with an error naming the missing key. Calling the local cluster
+# from `yarn start` needs NODE_EXTRA_CA_CERTS pointing at the local CA.
+forge:
+  keycloak:
+    baseUrl: https://keycloak.forge.localtest.me
+    realm: forge
+    clientId: forge-scaffolder
+    clientSecret: ${KEYCLOAK_SCAFFOLDER_CLIENT_SECRET}
+  grafana:
+    baseUrl: https://grafana.forge.localtest.me
+    token: ${GRAFANA_SCAFFOLDER_TOKEN}
+    folder: Services
+  gitops:
+    repoUrl: github.com?owner=dev-forge-tiger&repo=forge-gitops
+    defaultBranch: main
