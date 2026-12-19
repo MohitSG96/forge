@@ -3,6 +3,7 @@
 | Template | Status |
 |---|---|
 | `nestjs-service/` | Week 3 |
+| `express-service/` | Week 3 (ADR 0006) |
 | `fastapi-service/` | Week 5 |
 | `react-mfe/` | Week 5 |
 | `ts-library/` | Week 5 |

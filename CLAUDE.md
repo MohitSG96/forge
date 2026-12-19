@@ -13,7 +13,7 @@ Progress: [docs/roadmap.md](docs/roadmap.md). Decisions: [docs/adr/](docs/adr/).
 |---|---|
 | `Makefile` | `make up` / `down` / `lint` / `doctor` / `tools` / `demo` |
 | `portal/` | Backstage app (new backend system). `packages/app` (React), `packages/backend` (auth via Keycloak OIDC), `plugins/scaffolder-forge-actions` |
-| `templates/` | Golden-path templates: `nestjs-service`, `fastapi-service`, `react-mfe`, `ts-library`. Each has `template.yaml` + `skeleton/` |
+| `templates/` | Golden-path templates: `nestjs-service`, `express-service`, `fastapi-service`, `react-mfe`, `ts-library`. Each has `template.yaml` + `skeleton/` |
 | `.github/workflows/reusable-service-ci.yml` | The one CI pipeline every generated repo calls |
 | `infra/kind/` | Local cluster config |
 | `infra/bootstrap/` | Argo CD values + `platform-apps` app-of-apps (Traefik, cert-manager, CNPG, Keycloak, kube-prometheus-stack, Loki, Alloy) |
