@@ -253,7 +253,7 @@ if (( FORGE_WAIT > 0 )); then
     count=$(grep -c . <<<"$status" || true)
     # Only trust the result once the root app has rendered the requested commit.
     root_sha=$(k -n argocd get applications.argoproj.io platform -o jsonpath='{.status.sync.revision}' 2>/dev/null || true)
-    if [[ -n $want_sha && $root_sha != "$want_sha" ]]; then pending="platform(revision ${root_sha:0:7}, want ${want_sha:0:7})"; fi
+    if [[ -n $want_sha && $root_sha != "$want_sha" ]]; then pending="platform rev:${root_sha:0:7} want:${want_sha:0:7}"; fi
     if [[ -z $pending && $count -gt 1 ]]; then echo "  all $count applications Synced/Healthy"; break; fi
     if [[ $pending != "$last" ]]; then
       echo "  [$(date +%T)] waiting on: $(awk '{printf "%s(%s/%s) ", $1, $2, $3}' <<<"$pending")"
