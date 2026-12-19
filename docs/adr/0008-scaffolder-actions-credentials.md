@@ -16,7 +16,9 @@ be safe to run twice (CLAUDE.md: idempotent, dry-run).
    with client credentials only. Its service account has the realm-management roles
    `manage-clients`, `view-clients`, `query-clients`, `query-groups` and `view-users`; it cannot
    manage the realm, users or groups. The client is part of the realm import; bootstrap
-   generates its secret and copies it into `portal/portal-secrets`.
+   generates its secret and copies it into `portal/portal-secrets`. The client has the
+   `kc-admin-api` default client scope: since Keycloak 26.8.2 (CVE-2026-19688) the Admin API
+   rejects tokens without that scope and audience, even with the right roles.
 3. **Service clients are public clients with PKCE**, not confidential ones. Services only
    validate tokens (service contract), so there is no client secret to create, store or
    rotate. The action creates client roles `<name>:read` and `<name>:write` and maps them to
