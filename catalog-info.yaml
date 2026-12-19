@@ -1,0 +1,58 @@
+# The Forge platform as seen in its own catalog. TechDocs renders docs/ via mkdocs.yml.
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: forge
+  title: Forge
+  description: Internal developer portal with golden-path templates, GitOps delivery and SSO.
+  annotations:
+    github.com/project-slug: MohitSG96/forge
+    backstage.io/techdocs-ref: dir:.
+  links:
+    - url: https://argocd.forge.localtest.me
+      title: Argo CD
+    - url: https://grafana.forge.localtest.me
+      title: Grafana
+    - url: https://keycloak.forge.localtest.me/admin/forge/console/
+      title: Keycloak (realm forge)
+spec:
+  owner: group:platform
+---
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: forge-portal
+  title: Forge portal
+  description: Backstage app (new frontend and backend systems).
+  annotations:
+    github.com/project-slug: MohitSG96/forge
+    backstage.io/techdocs-ref: dir:.
+    backstage.io/kubernetes-id: forge-portal
+spec:
+  type: website
+  lifecycle: experimental
+  owner: group:platform
+  system: forge
+  dependsOn:
+    - resource:keycloak
+    - resource:portal-db
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: keycloak
+  description: Identity provider, realm "forge" (OIDC for portal, Argo CD, Grafana, services).
+spec:
+  type: identity-provider
+  owner: group:platform
+  system: forge
+---
+apiVersion: backstage.io/v1alpha1
+kind: Resource
+metadata:
+  name: portal-db
+  description: PostgreSQL 16 (CloudNativePG) for the portal.
+spec:
+  type: database
+  owner: group:platform
+  system: forge

@@ -1,0 +1,19 @@
+domain: forge.localtest.me # overridden by platform-apps
+# Catalog location of the Forge system (repo-root catalog-info.yaml at the tracked revision).
+catalogUrl: https://github.com/MohitSG96/forge/blob/main/catalog-info.yaml
+
+# Local development: built by `make portal-image` and loaded into kind (never pulled).
+# CI will publish to GHCR later; then this becomes ghcr.io/... with a commit-SHA tag.
+image:
+  repository: localhost/forge-portal
+  tag: dev
+  pullPolicy: Never
+
+resources:
+  requests: { cpu: 100m, memory: 512Mi }
+  limits: { memory: 1536Mi }
+
+database:
+  instances: 1
+  storage: 2Gi
+  imageName: ghcr.io/cloudnative-pg/postgresql:16.16-202612140810-minimal-trixie # design: PostgreSQL 16

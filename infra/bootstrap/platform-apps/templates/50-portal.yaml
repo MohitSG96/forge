@@ -1,0 +1,18 @@
+# Wave 4: the Forge portal (Backstage) and its PostgreSQL 16, after Keycloak is up.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+{{ include "forge.meta" (list "portal" "4") }}
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: portal
+  source:
+    repoURL: {{ .Values.repoURL }}
+    targetRevision: {{ .Values.targetRevision }}
+    path: infra/platform/portal
+    helm:
+      valuesObject:
+        domain: {{ .Values.domain }}
+        catalogUrl: {{ printf "%s/blob/%s/catalog-info.yaml" (trimSuffix ".git" .Values.repoURL) .Values.targetRevision }}
+  {{- include "forge.syncPolicy" . | nindent 2 }}

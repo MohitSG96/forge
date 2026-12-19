@@ -4,8 +4,8 @@
 (week 3). Changes after that need an ADR and must be applied to every template.
 
 This is what the platform (Helm chart, Prometheus, Grafana dashboard, Keycloak, Argo CD,
-Backstage) assumes about every scaffolded service. `nestjs-service` and `fastapi-service`
-must behave identically from the outside; `react-mfe` follows the HTTP, chart and catalog parts.
+Backstage) assumes about every scaffolded service. `nestjs-service`, `express-service` and
+`fastapi-service` must behave identically from the outside; `react-mfe` follows the HTTP, chart and catalog parts.
 
 ## Runtime
 | Item | Value |

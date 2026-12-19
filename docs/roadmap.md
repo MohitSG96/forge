@@ -24,18 +24,19 @@ Done when `make up` creates a kind cluster with Argo CD, Traefik (ADR 0003), Key
 
 ## Week 2: Backstage running with SSO
 Done when the portal is deployed by Argo CD, login goes through Keycloak and GitHub discovery fills the catalog.
-- [ ] `portal/` created with `@backstage/create-app` (new backend system)
-- [ ] Keycloak OIDC sign-in + resolver (portal, Argo CD, Grafana)
-- [ ] GitHub App integration and catalog discovery
-- [ ] Portal image built and deployed by Argo CD with PostgreSQL 16
-- [ ] TechDocs rendering
+- [x] `portal/` created with `@backstage/create-app` (Backstage 1.58, new frontend + backend systems)
+- [x] Keycloak OIDC sign-in + resolver (portal, Argo CD, Grafana; group `platform` = admin)
+- [x] GitHub App integration and catalog discovery (App `backstage-forge` in org `dev-forge-tiger`, ADR 0005)
+- [x] Portal image built and deployed by Argo CD with PostgreSQL 16 (16.16, schema per plugin)
+- [x] TechDocs rendering (the Forge docs, from this repo)
 
-## Week 3: First golden path (NestJS)
-Done when the template creates a repo with Dockerfile, Helm chart, CI and catalog-info, and the service runs in the cluster.
+## Week 3: First golden paths (NestJS, Express)
+Done when each template creates a repo with Dockerfile, Helm chart, CI and catalog-info, and the service runs in the cluster.
 - [ ] Service contract confirmed
 - [ ] `templates/nestjs-service` template + skeleton
+- [ ] `templates/express-service` template + skeleton (ADR 0006)
 - [ ] `reusable-service-ci.yml` v1 (lint, test, build, push, tag bump)
-- [ ] Generated service live through Argo CD
+- [ ] Generated services (one per template) live through Argo CD
 
 ## Week 4: Custom scaffolder actions
 Done when the Keycloak client, Grafana dashboard and GitOps PR are created automatically by the template.
