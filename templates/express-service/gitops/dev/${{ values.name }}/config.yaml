@@ -1,0 +1,7 @@
+# Read by the "services" ApplicationSet in the platform (ADR 0007): this folder becomes the
+# Argo CD Application ${{ values.name }}-dev in namespace ${{ values.team }}-dev.
+name: ${{ values.name }}
+team: ${{ values.team }}
+repoURL: https://github.com/${{ values.repoOwner }}/${{ values.repoName }}.git
+chartPath: charts/${{ values.name }}
+targetRevision: main

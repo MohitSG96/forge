@@ -1,0 +1,18 @@
+# Calls the platform pipeline: lint, test, build, image to GHCR and,
+# on main, the image tag bump in dev-forge-tiger/forge-gitops. Keep this file a thin caller.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  ci:
+    uses: MohitSG96/forge/.github/workflows/reusable-service-ci.yml@ci-v1
+    with:
+      service-name: ${{ values.name }}
+      language: node
+      gitops-repo: dev-forge-tiger/forge-gitops
+    secrets: inherit
+    permissions: { contents: read, packages: write }

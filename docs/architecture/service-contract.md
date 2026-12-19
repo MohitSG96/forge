@@ -42,8 +42,8 @@ Kubernetes Secret), plus service-specific vars documented in the service README.
 - Resources: requests and limits always set; HPA on CPU (min 1, max 3 by default)
 - ServiceMonitor selects the Service by `app.kubernetes.io/name`, port name `http`
 - Trust: the chart mounts the ConfigMap `forge-ca` (key `ca.crt`, distributed to every
-  namespace by trust-manager, optional) and points the runtime at it (`NODE_EXTRA_CA_CERTS`,
-  `SSL_CERT_FILE`), so JWKS calls to Keycloak work with the local CA
+  namespace by trust-manager, optional) and points the runtime at it (Node:
+  `NODE_EXTRA_CA_CERTS`; Python: `SSL_CERT_FILE`), so JWKS calls to Keycloak work with the local CA
 
 ## Helm chart values (the interface GitOps and CI write to)
 Every service chart lives at `charts/<name>/` and accepts at least:

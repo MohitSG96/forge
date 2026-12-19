@@ -14,5 +14,5 @@ spec:
     helm:
       valuesObject:
         domain: {{ .Values.domain }}
-        catalogUrl: {{ printf "%s/blob/%s/catalog-info.yaml" (trimSuffix ".git" .Values.repoURL) .Values.targetRevision }}
+        repoBlobUrl: {{ printf "%s/blob/%s" (trimSuffix ".git" .Values.repoURL) .Values.targetRevision }}
   {{- include "forge.syncPolicy" . | nindent 2 }}
