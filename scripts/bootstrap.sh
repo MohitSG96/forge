@@ -279,7 +279,7 @@ if (( FORGE_WAIT > 0 )); then
     | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
   kc() { curl -fsS --cacert "$CA_DIR/ca.crt" -K - -H 'Content-Type: application/json' "$@" <<<"header = \"Authorization: Bearer $kc_admin_token\""; }
   kc_realm="$kc_url/admin/realms/forge"
-  jfield() { python3 -c "import json,sys; d=json.load(sys.stdin); print(next((x[\"$1\"] for x in (d if isinstance(d, list) else [d]) if x.get(\"name\", x.get(\"clientId\")) == \"$2\"), \"\"))"; }
+  jfield() { python3 -c "import json,sys; d=json.load(sys.stdin); print(next((x[\"$1\"] for x in (d if isinstance(d, list) else [d]) if x.get(\"clientId\", x.get(\"name\")) == \"$2\"), \"\"))"; }
   if [[ $(kc "$kc_realm" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("adminPermissionsEnabled", False))') != True ]]; then
     kc -X PUT "$kc_realm" -d '{"adminPermissionsEnabled":true}'
     echo "  admin permissions enabled on realm forge"
