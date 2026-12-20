@@ -4,10 +4,11 @@ Fill in from real runs; record date, environment (kind/EKS) and how it was measu
 
 | Metric | Target | Measured | How measured |
 |---|---|---|---|
-| Create -> live HTTPS endpoint | < 10 min | 5 min 6 s automated; 25 min wall clock (see run log) | `product` (express-service), kind, 2026-12-19 |
-| Manual setup of the same service (baseline) | | | |
-| Manual steps removed per service | | | repo, pipeline, Dockerfile, chart, SSO client, dashboard, docs |
-| Services passing scorecard | | | |
+| Create -> live HTTPS endpoint | < 10 min | 5 min 12 s automated, 6 min 23 s wall clock (`inventory-api`); 5 min 6 s automated (`product`) | Template submitted to HTTPS `/healthz` 200, kind; run log below, 2026-12-19/20 |
+| Manual setup of the same service (baseline) | | Pending: one timed run | [Manual baseline](manual-baseline.md): the same service by hand, copying from an existing repo |
+| Manual steps removed per service | | 15 | Steps 1-15 of the [manual baseline](manual-baseline.md): repo and branch protection, code, Dockerfile, migration, tests, Helm chart, CI and promotion, catalog file, docs, first CI run, Keycloak client and roles, GitOps entry, deploy, dashboard, catalog registration |
+| Services passing scorecard | | 5 of 5 created from templates (5 of 6 components in the org) | `scripts/scorecard.sh`: owner, TechDocs, CI green on `main`, no fixable CRITICAL CVE in the image dev runs (Trivy, 2026-12-20). The sixth, `discovery-sample`, predates the templates: no docs, no CI |
+| Cloud environment (EKS) up | | 38 min `terraform apply` to all apps healthy; 14 min 26 s down | `make cloud-up` / `make cloud-down`, us-east-1, 2026-12-20 (run log below) |
 | Argo CD rollback time | < 1 min | ~58 s from the first 5xx to the automatic abort (33 s after the analysis started) | `product` canary in dev, Argo Rollouts, 2026-12-20 |
 
 ## Run log
