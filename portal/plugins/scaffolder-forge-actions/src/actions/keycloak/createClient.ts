@@ -11,6 +11,15 @@ import { parseInput, serviceName, teamName, ZodImpl } from '../../lib/input';
 
 export const KEYCLOAK_CREATE_CLIENT_ID = 'forge:keycloak:create-client';
 
+const PKCE_ATTRIBUTE = 'pkce.code.challenge.method';
+/** "+" lets the client end a session with any of its valid redirect URIs as the target. */
+const POST_LOGOUT_ATTRIBUTE = 'post.logout.redirect.uris';
+
+/** Default redirect path: the Swagger UI (`/docs`) of a service. */
+export const DEFAULT_REDIRECT_PATHS = ['/docs/*'] as const;
+/** A path only: starts with one "/", URL-safe characters, an optional trailing "*" wildcard. */
+const REDIRECT_PATH_PATTERN = /^\/(?!\/)[A-Za-z0-9._~%!$&'()+,;=:@/-]*\*?$/;
+
 const inputShape = {
   name: serviceName,
   team: teamName,
@@ -21,7 +30,30 @@ const inputShape = {
       .regex(/^https?:\/\/[^/?#]+\/?$/, 'must be an origin without a path')
       .describe(
         'Origin of the service, e.g. https://orders-api.dev.forge.localtest.me. ' +
-          'Redirect URI <origin>/docs/* and web origin <origin> are registered.',
+          'Redirect URIs <origin><path> (see redirectPaths) and web origin <origin> are registered.',
+      ),
+  redirectPaths: (z: ZodImpl) =>
+    z
+      .array(
+        z
+          .string()
+          .max(200)
+          .regex(
+            REDIRECT_PATH_PATTERN,
+            'must be a path starting with "/" (no scheme, host, query or fragment), ' +
+              'with "*" only as the last character',
+          )
+          .refine(path => !path.split('/').includes('..'), {
+            message: 'must not contain ".." segments',
+          }),
+      )
+      .min(1)
+      .max(10)
+      .default([...DEFAULT_REDIRECT_PATHS])
+      .describe(
+        'Paths on redirectBaseUrl registered as redirect URIs, e.g. ["/auth/callback", "/"] ' +
+          'for a single-page app. A trailing "*" is a Keycloak wildcard. Default: ["/docs/*"] ' +
+          '(the Swagger UI of a service).',
       ),
 };
 
@@ -46,8 +78,6 @@ interface GroupRepresentation {
   subGroups?: GroupRepresentation[];
 }
 
-const PKCE_ATTRIBUTE = 'pkce.code.challenge.method';
-
 export const roleNames = (name: string) => [`${name}:read`, `${name}:write`];
 
 function findGroup(
@@ -70,9 +100,11 @@ export function createKeycloakCreateClientAction(options: { config: Config }) {
     id: KEYCLOAK_CREATE_CLIENT_ID,
     description:
       'Creates (or completes) the Keycloak client for a service in realm forge: a public ' +
-      'client with the authorization code flow and PKCE S256, redirect URI <redirectBaseUrl>/docs/* ' +
-      'and web origin <redirectBaseUrl>; client roles <name>:read and <name>:write, both mapped ' +
-      'to the owning team group. Idempotent: an existing client only gets what is missing. ' +
+      'client with the authorization code flow and PKCE S256, a redirect URI ' +
+      '<redirectBaseUrl><path> for each of redirectPaths (default ["/docs/*"]), web origin ' +
+      '<redirectBaseUrl> and post-logout redirects to those URIs; client roles <name>:read and ' +
+      '<name>:write, both mapped to the owning team group. Idempotent: an existing client only ' +
+      'gets what is missing (nothing is removed). ' +
       'Outputs: clientId (the service name, also the JWT audience), issuerUrl ' +
       '(<keycloak>/realms/forge) and roles. Supports dry-run (no Keycloak calls).',
     examples: [
@@ -90,6 +122,22 @@ export function createKeycloakCreateClientAction(options: { config: Config }) {
           '      name: orders-api',
           '      team: team-orders',
           '      redirectBaseUrl: https://orders-api.dev.forge.localtest.me',
+        ].join('\n'),
+      },
+      {
+        description:
+          'Create the client for a single-page app whose login callback is /auth/callback and ' +
+          'which returns to / after logout.',
+        example: [
+          'steps:',
+          '  - id: keycloak',
+          '    name: Create the Keycloak client',
+          '    action: forge:keycloak:create-client',
+          '    input:',
+          '      name: orders-web',
+          '      team: team-orders',
+          '      redirectBaseUrl: https://orders-web.dev.forge.localtest.me',
+          '      redirectPaths: [/auth/callback, /]',
         ].join('\n'),
       },
     ],
@@ -113,12 +161,16 @@ export function createKeycloakCreateClientAction(options: { config: Config }) {
       const input = parseInput(inputShape, ctx.input);
       const origin = input.redirectBaseUrl.replace(/\/+$/, '');
       const roles = roleNames(input.name);
+      const redirectUris = [
+        ...new Set(input.redirectPaths.map(path => `${origin}${path}`)),
+      ];
 
       if (ctx.isDryRun) {
         const settings = keycloakPublicSettings(config);
         ctx.logger.info(
           `Dry run: would ensure public client ${input.name} in realm ${settings.realm} ` +
-            `with roles ${roles.join(', ')} mapped to group ${input.team}`,
+            `with redirect URIs ${redirectUris.join(', ')}, ` +
+            `roles ${roles.join(', ')} mapped to group ${input.team}`,
         );
         ctx.output('clientId', input.name);
         ctx.output('issuerUrl', issuerUrl(settings));
@@ -159,7 +211,6 @@ export function createKeycloakCreateClientAction(options: { config: Config }) {
         return (body ?? []).find(c => c.clientId === input.name);
       };
 
-      const redirectUri = `${origin}/docs/*`;
       let client = await findClient();
       if (!client) {
         await http(`${admin}/clients`, {
@@ -177,9 +228,12 @@ export function createKeycloakCreateClientAction(options: { config: Config }) {
             implicitFlowEnabled: false,
             directAccessGrantsEnabled: false,
             serviceAccountsEnabled: false,
-            redirectUris: [redirectUri],
+            redirectUris,
             webOrigins: [origin],
-            attributes: { [PKCE_ATTRIBUTE]: 'S256' },
+            attributes: {
+              [PKCE_ATTRIBUTE]: 'S256',
+              [POST_LOGOUT_ATTRIBUTE]: '+',
+            },
           },
         });
         client = await findClient();
@@ -199,10 +253,12 @@ export function createKeycloakCreateClientAction(options: { config: Config }) {
         );
         const current = full ?? client;
         const added: string[] = [];
-        const redirectUris = [...(current.redirectUris ?? [])];
-        if (!redirectUris.includes(redirectUri)) {
-          redirectUris.push(redirectUri);
-          added.push(`redirect URI ${redirectUri}`);
+        const currentRedirectUris = [...(current.redirectUris ?? [])];
+        for (const redirectUri of redirectUris) {
+          if (!currentRedirectUris.includes(redirectUri)) {
+            currentRedirectUris.push(redirectUri);
+            added.push(`redirect URI ${redirectUri}`);
+          }
         }
         const webOrigins = [...(current.webOrigins ?? [])];
         if (!webOrigins.includes(origin) && !webOrigins.includes('+')) {
@@ -214,12 +270,21 @@ export function createKeycloakCreateClientAction(options: { config: Config }) {
           attributes[PKCE_ATTRIBUTE] = 'S256';
           added.push('PKCE S256');
         }
+        if (!attributes[POST_LOGOUT_ATTRIBUTE]) {
+          attributes[POST_LOGOUT_ATTRIBUTE] = '+';
+          added.push('post-logout redirects to the redirect URIs');
+        }
         if (added.length > 0) {
           await http(`${admin}/clients/${client.id}`, {
             method: 'PUT',
             token,
             signal,
-            json: { ...current, redirectUris, webOrigins, attributes },
+            json: {
+              ...current,
+              redirectUris: currentRedirectUris,
+              webOrigins,
+              attributes,
+            },
           });
           ctx.logger.info(
             `Keycloak client ${input.name} exists; added ${added.join(', ')}`,

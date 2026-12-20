@@ -47,3 +47,15 @@ catalog-info, docs, GitOps entry) and use catalog `spec.type: website`.
 - The service contract now says which parts each frontend template follows.
 - The architecture diagrams (PNG) may still show a micro-frontend; update them with the week 6
   docs pass.
+
+## Outcome (week 5, react-app built)
+- `forge:keycloak:create-client` takes `redirectPaths` (default `["/docs/*"]`); `react-app`
+  registers `/auth/callback` and `/`. New clients also get post-logout redirect URIs `+`, which
+  Keycloak 26 needs for the browser logout.
+- `react-app` has no Grafana step: the RED dashboard reads app metrics a static site does not
+  emit. The canary runs without analysis for the same reason (`rollout.analysis.enabled: false`).
+- Runtime settings (issuer, client ID, API base URL) come from a ConfigMap served as
+  `/config.json`, so one image runs in every environment.
+- Open: Forge services send no CORS headers yet, so a browser app on another origin cannot call
+  them; prod promotion copies the dev API URL and the Keycloak client has only dev redirect URIs.
+
