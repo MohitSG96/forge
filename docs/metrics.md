@@ -34,3 +34,15 @@ namespaces, created by the platform).
 The run also found two platform gaps, fixed on the way: `secrets: inherit` does not cross owners
 (reusable workflow `ci-v1.1`), and kind had no metrics-server, so the service HPA left the Argo CD
 application Degraded.
+
+### 2026-12-20, `inventory-api` (fastapi-service), kind on Podman, week 5 pipeline
+
+| Step | Time (UTC) | Duration |
+|---|---|---|
+| Template submitted, repo `dev-forge-tiger/inventory-api` created | 10:52:44 | |
+| First CI run on `main` done (lint, test, Trivy gate, push, SBOM, Cosign signature, tag bump) | 10:55:32 | 2 min 48 s |
+| *Waiting on a person: GitOps PR merged* | 10:56:43 | *1 min 11 s* |
+| Argo CD synced, database up, Alembic migration, pod `Ready`, HTTPS `/healthz` 200 | 10:59:07 | 2 min 24 s |
+
+Create to live: 6 min 23 s wall clock, 5 min 12 s automated. No manual GHCR step this time:
+the `ghcr-pull` secret (ADR 0011) lets the cluster pull private images.

@@ -4,10 +4,10 @@
 |---|---|
 | `nestjs-service/` | Week 3; week 5 moved it to an Argo Rollouts canary chart and `ci-v2`. Verified end to end (`orders-api`) |
 | `express-service/` | Week 3 (ADR 0006); week 5 canary chart and `ci-v2`. Verified end to end (`product`) |
-| `fastapi-service/` | Week 5: built; verified by dry-run render, tests, image, chart, Trivy. End-to-end run pending |
-| `react-app/` | Week 5 (ADR 0009): built; verified by dry-run render, tests, image, chart, Trivy. End-to-end run pending |
+| `fastapi-service/` | Week 5: verified end to end (`inventory-api`) |
+| `react-app/` | Week 5 (ADR 0009): verified end to end (`web`) |
 | `nextjs-app/` | Paused (ADR 0009); in the roadmap's stretch list |
-| `ts-library/` | Week 5 (ADR 0010): built; verified by dry-run render, tests, build, pack. First release pending |
+| `ts-library/` | Week 5 (ADR 0010): verified end to end (`forge-utils` 1.0.0 on GitHub Packages) |
 
 Each template folder holds `template.yaml` (Backstage `scaffolder.backstage.io/v1beta3`),
 `skeleton/`, and a `README.md`. Service templates also hold `gitops/`, the entry they propose to

@@ -47,9 +47,9 @@ Done when the Keycloak client, Grafana dashboard and GitOps PR are created autom
 
 ## Week 5: More templates + supply chain
 Done when FastAPI, React (Vite) and library templates exist and Trivy, Cosign and SBOM run in the reusable workflow.
-- [ ] `fastapi-service`
-- [ ] `react-app` (React + Vite single-page app; [ADR 0009](adr/0009-react-vite-and-nextjs-frontend-templates.md))
-- [ ] `ts-library` + private npm registry
+- [x] `fastapi-service` (`inventory-api` created from the portal, live through Argo CD)
+- [x] `react-app` (React + Vite single-page app; [ADR 0009](adr/0009-react-vite-and-nextjs-frontend-templates.md); `web` live)
+- [x] `ts-library` + private npm registry (GitHub Packages, [ADR 0010](adr/0010-library-registry-github-packages.md); `@dev-forge-tiger/forge-utils@1.0.0`)
 - [x] Trivy gate, Cosign keyless signing, Syft SBOM (`ci-v2`; Kyverno rejects unsigned images in prod, verified live)
 - [ ] Promotion PR to prod + automatic rollback
 
