@@ -15,4 +15,10 @@ spec:
       valuesObject:
         domain: {{ .Values.domain }}
         repoBlobUrl: {{ printf "%s/blob/%s" (trimSuffix ".git" .Values.repoURL) .Values.targetRevision }}
+        {{- with .Values.portal.image.repository }}
+        image:
+          repository: {{ . }}
+          tag: {{ required "portal.image.tag" $.Values.portal.image.tag | quote }}
+          pullPolicy: IfNotPresent
+        {{- end }}
   {{- include "forge.syncPolicy" . | nindent 2 }}

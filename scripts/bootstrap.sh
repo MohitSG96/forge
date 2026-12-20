@@ -16,6 +16,15 @@
 #   FORGE_WAIT       seconds to wait for healthy apps    default: 1200 (0 = don't wait)
 #   FORGE_GITHUB_ORG org the GitHub App discovers       default: dev-forge-tiger (ADR 0005)
 #   FORGE_GHCR_PULL_TOKEN_FILE  GHCR token (read:packages) default: ~/.local/share/forge/ghcr-pull-token (ADR 0011)
+#
+# Cloud mode (ADR 0014; scripts/cloud.sh sets these from the Terraform outputs):
+#   FORGE_CLOUD            aws = secrets go to Secrets Manager and External Secrets creates the
+#                          Kubernetes Secrets; unset = kind (secrets created with kubectl)
+#   FORGE_AWS_REGION       region of the Secrets Manager entries
+#   FORGE_SECRETS_PREFIX   entry names <prefix>/<namespace>/<name>     default: forge
+#   FORGE_PLATFORM_VALUES  YAML file merged into the root Application's Helm values
+#   FORGE_CA_DIR           CA directory; cloud mode defaults to ~/.local/share/forge/cloud-ca, a
+#                          separate CA limited to *.sslip.io (FORGE_CA_PERMITTED_DNS)
 set -euo pipefail
 
 CONTEXT=${1:-kind-forge}
@@ -32,7 +41,22 @@ if [[ -z ${FORGE_REPO_URL:-} ]]; then
     | sed -E 's#^git@github\.com:#https://github.com/#')
   FORGE_REPO_URL=${FORGE_REPO_URL:-https://github.com/MohitSG96/forge.git}
 fi
-CA_DIR=${FORGE_CA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/forge/ca}
+FORGE_CLOUD=${FORGE_CLOUD:-}
+if [[ $FORGE_CLOUD == aws ]]; then
+  : "${FORGE_AWS_REGION:?FORGE_AWS_REGION is required in cloud mode}"
+  FORGE_SECRETS_PREFIX=${FORGE_SECRETS_PREFIX:-forge}
+  # A separate CA for the internet-facing cloud platform, name-constrained to sslip.io, so the
+  # local CA (trusted by this machine for every name) never leaves it.
+  CA_DIR=${FORGE_CA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/forge/cloud-ca}
+  FORGE_CA_PERMITTED_DNS=${FORGE_CA_PERMITTED_DNS:-sslip.io}
+  # shellcheck source=lib/aws-secrets.sh
+  source "$ROOT/scripts/lib/aws-secrets.sh"
+elif [[ -n $FORGE_CLOUD ]]; then
+  echo "FORGE_CLOUD must be aws or empty" >&2; exit 1
+else
+  CA_DIR=${FORGE_CA_DIR:-${XDG_DATA_HOME:-$HOME/.local/share}/forge/ca}
+  FORGE_CA_PERMITTED_DNS=${FORGE_CA_PERMITTED_DNS:-}
+fi
 
 k() { kubectl --context "$CONTEXT" "$@"; }
 log() { printf '\n==> %s\n' "$*"; }
@@ -85,14 +109,19 @@ copy_secret() {
   echo "  secret $ns/$name applied"
 }
 
-log "Cluster: $CONTEXT  domain: $FORGE_DOMAIN  repo: $FORGE_REPO_URL@$FORGE_REVISION"
+log "Cluster: $CONTEXT  domain: $FORGE_DOMAIN  repo: $FORGE_REPO_URL@$FORGE_REVISION${FORGE_CLOUD:+  cloud: $FORGE_CLOUD}"
 k get nodes >/dev/null
 
 log "Local CA ($CA_DIR)"
 if [[ ! -s $CA_DIR/ca.crt || ! -s $CA_DIR/ca.key ]]; then
   mkdir -p "$CA_DIR" && chmod 700 "$CA_DIR"
+  ca_args=(-subj "/O=Forge/CN=Forge Local CA")
+  if [[ -n $FORGE_CA_PERMITTED_DNS ]]; then
+    ca_args=(-subj "/O=Forge/CN=Forge Cloud CA ($FORGE_CA_PERMITTED_DNS)"
+             -addext "nameConstraints=critical,permitted;DNS:.$FORGE_CA_PERMITTED_DNS")
+  fi
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -sha256 \
-    -days 3650 -subj "/O=Forge/CN=Forge Local CA" \
+    -days 3650 "${ca_args[@]}" \
     -addext "basicConstraints=critical,CA:TRUE,pathlen:0" \
     -addext "keyUsage=critical,keyCertSign,cRLSign" \
     -keyout "$CA_DIR/ca.key" -out "$CA_DIR/ca.crt" 2>/dev/null
@@ -105,6 +134,24 @@ fi
 log "Namespaces and secrets"
 # kyverno is created here, before Argo CD installs Kyverno, because it holds ghcr-pull (below).
 for ns in argocd cert-manager monitoring keycloak portal kyverno; do ensure_ns "$ns"; done
+if [[ $FORGE_CLOUD == aws ]]; then
+  # Cloud mode: values go to Secrets Manager; infra/platform/aws maps them to the same Secrets
+  # (including the copies below: argocd-oidc, grafana-oidc, portal-secrets' Keycloak keys).
+  tmp=$(mktemp -d) && chmod 700 "$tmp"
+  python3 -I - "$CA_DIR" "$tmp/ca.json" <<'PY'
+import json, sys
+d, out = sys.argv[1], sys.argv[2]
+json.dump({"tls.crt": open(f"{d}/ca.crt").read(), "tls.key": open(f"{d}/ca.key").read()}, open(out, "w"))
+PY
+  sm_merge_file cert-manager forge-local-ca "$tmp/ca.json"
+  echo '{"admin-user":"admin"}' > "$tmp/grafana.json"
+  sm_merge_file monitoring grafana-admin "$tmp/grafana.json"
+  sm_ensure_keys monitoring grafana-admin admin-password
+  sm_ensure_keys keycloak forge-realm-secrets demo-user-password \
+    portal-client-secret argocd-client-secret grafana-client-secret scaffolder-client-secret
+  sm_ensure_keys portal portal-secrets auth-session-secret
+  rm -rf "$tmp"
+else
 # The CA secret is re-applied every run so a rotated CA on disk reaches the cluster.
 k -n cert-manager create secret tls forge-local-ca \
   --cert="$CA_DIR/ca.crt" --key="$CA_DIR/ca.key" --dry-run=client -o yaml | k apply -f - >/dev/null
@@ -127,6 +174,7 @@ copy_secret argocd argocd-oidc "clientSecret=$(secret_value keycloak forge-realm
   -- app.kubernetes.io/part-of=argocd
 copy_secret monitoring grafana-oidc \
   "GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET=$(secret_value keycloak forge-realm-secrets grafana-client-secret)"
+fi
 
 # GitHub App credentials (ADR 0005), written by `yarn backstage-cli create-github-app <org>`.
 # Optional: without them the portal runs with GitHub discovery off. The file is never printed.
@@ -142,7 +190,20 @@ if [[ -z $gh_creds ]]; then
   fi
   gh_creds=${found[0]:-}
 fi
-if [[ -n $gh_creds ]]; then
+if [[ -n $gh_creds && $FORGE_CLOUD == aws ]]; then
+  tmp=$(mktemp -d) && chmod 700 "$tmp"
+  python3 -I - "$gh_creds" "$FORGE_GITHUB_ORG" "$tmp/gh.json" <<'PY'
+import json, sys
+path, org, out = sys.argv[1:]
+json.dump({"credentials.yaml": open(path).read(), "org": org}, open(out, "w"))
+PY
+  gh_result=$(sm_merge_file portal github-app "$tmp/gh.json"); rm -rf "$tmp"; echo "$gh_result"
+  if [[ $gh_result == *": changed" ]] && k -n portal get deployment forge-portal >/dev/null 2>&1; then
+    es_sync portal github-app || echo "  external secret portal/github-app did not refresh within 60 s" >&2
+    k -n portal rollout restart deployment forge-portal >/dev/null
+    echo "  deployment portal/forge-portal restarted to load the GitHub App"
+  fi
+elif [[ -n $gh_creds ]]; then
   # The CLI names the file after the App, not the org, so the org is a setting.
   gh_org=$FORGE_GITHUB_ORG
   before=$({ k -n portal get secret github-app -o jsonpath='{.data}' 2>/dev/null || true; } | sha256sum)
@@ -168,7 +229,27 @@ fi
 # so it is then created once with no credentials; anonymous pulls work for public images.
 ghcr_token_file=${FORGE_GHCR_PULL_TOKEN_FILE:-${XDG_DATA_HOME:-$HOME/.local/share}/forge/ghcr-pull-token}
 ghcr_apply() { k apply --server-side --field-manager=forge-bootstrap --force-conflicts -f - >/dev/null; }
-if [[ -f $ghcr_token_file ]]; then
+if [[ $FORGE_CLOUD == aws ]]; then
+  # Same Secret through Secrets Manager: {".dockerconfigjson": ...}; no token = anonymous pulls.
+  if [[ -f $ghcr_token_file ]] || ! sm_has_value kyverno ghcr-pull; then
+    tmp=$(mktemp -d) && chmod 700 "$tmp"
+    python3 -I - "$ghcr_token_file" "$FORGE_GITHUB_ORG" "$tmp/ghcr.json" <<'PY'
+import base64, json, os, sys
+path, user, out = sys.argv[1:]
+config = {"auths": {}}
+if os.path.isfile(path):
+    token = open(path).read().strip()
+    if not token or any(c.isspace() for c in token):
+        sys.exit(f"  {path} must hold exactly one token (a classic PAT with read:packages)")
+    auth = base64.b64encode(f"{user}:{token}".encode()).decode()
+    config = {"auths": {"ghcr.io": {"username": user, "password": token, "auth": auth}}}
+json.dump({".dockerconfigjson": json.dumps(config)}, open(out, "w"))
+PY
+    sm_merge_file kyverno ghcr-pull "$tmp/ghcr.json"; rm -rf "$tmp"
+  else
+    echo "  no GHCR pull token at $ghcr_token_file: keeping the existing ${FORGE_SECRETS_PREFIX}/kyverno/ghcr-pull"
+  fi
+elif [[ -f $ghcr_token_file ]]; then
   python3 -I - "$ghcr_token_file" "$FORGE_GITHUB_ORG" <<'PY' | ghcr_apply
 import base64, json, sys
 path, user = sys.argv[1], sys.argv[2]
@@ -265,6 +346,7 @@ spec:
         repoURL: $FORGE_REPO_URL
         targetRevision: $FORGE_REVISION
         domain: $FORGE_DOMAIN
+$(if [[ -n ${FORGE_PLATFORM_VALUES:-} ]]; then sed 's/^/        /' "$FORGE_PLATFORM_VALUES"; fi)
   syncPolicy:
     automated:
       prune: true
@@ -358,9 +440,17 @@ if (( FORGE_WAIT > 0 )); then
     fi
     token=$(gcurl -X POST -H 'Content-Type: application/json' "$g_url/api/serviceaccounts/$sa_id/tokens" \
       -d "{\"name\":\"portal-$(date +%Y%m%d%H%M%S)\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["key"])')
-    k -n portal patch secret portal-secrets --type merge --patch-file /dev/stdin >/dev/null <<JSON
+    if [[ $FORGE_CLOUD == aws ]]; then
+      tmp=$(mktemp -d) && chmod 700 "$tmp"
+      python3 -I -c 'import json,sys; json.dump({"grafana-scaffolder-token": sys.stdin.read().strip()}, open(sys.argv[1], "w"))' \
+        "$tmp/token.json" <<<"$token"
+      sm_merge_file portal portal-secrets "$tmp/token.json"; rm -rf "$tmp"
+      es_sync portal portal-secrets || echo "  external secret portal/portal-secrets did not refresh within 60 s" >&2
+    else
+      k -n portal patch secret portal-secrets --type merge --patch-file /dev/stdin >/dev/null <<JSON
 {"stringData":{"grafana-scaffolder-token":"$token"}}
 JSON
+    fi
     unset token
     echo "  new token stored in portal/portal-secrets"
     if k -n portal get deployment forge-portal >/dev/null 2>&1; then

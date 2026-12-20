@@ -1,0 +1,28 @@
+{{- if eq .Values.cloud.provider "aws" }}
+# Wave -1, cloud mode only (ADR 0014): provisions Traefik's Network Load Balancer. IAM through
+# EKS Pod Identity (infra/terraform, module lb_controller_pod_identity).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+{{ include "forge.meta" (list "aws-load-balancer-controller" "-1") }}
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kube-system
+  source:
+    repoURL: https://aws.github.io/eks-charts
+    chart: aws-load-balancer-controller
+    targetRevision: {{ .Values.versions.awsLoadBalancerController }}
+    helm:
+      valuesObject:
+        clusterName: {{ required "cloud.clusterName" .Values.cloud.clusterName }}
+        region: {{ required "cloud.region" .Values.cloud.region }}
+        vpcId: {{ required "cloud.vpcId" .Values.cloud.vpcId }}
+        replicaCount: 1
+        serviceAccount:
+          name: aws-load-balancer-controller
+        resources:
+          requests: { cpu: 50m, memory: 128Mi }
+          limits: { memory: 256Mi }
+  {{- include "forge.syncPolicy" . | nindent 2 }}
+{{- end }}

@@ -2,6 +2,8 @@
 # Builds the Forge portal image and loads it into the kind cluster. Run by `make portal-image`
 # (and by `make up` before bootstrap, since the Deployment never pulls: pullPolicy Never).
 #   scripts/portal-image.sh [cluster-name] [image]
+# With FORGE_PORTAL_PUSH=<registry/repo:tag> it pushes the image there instead of loading it into
+# kind (cloud mode, ADR 0014; scripts/cloud.sh logs in to ECR first).
 set -euo pipefail
 
 CLUSTER=${1:-forge}
@@ -18,6 +20,14 @@ yarn tsc
 yarn build:backend >/dev/null
 echo "==> $ENGINE build $IMAGE"
 "$ENGINE" build -f packages/backend/Dockerfile -t "$IMAGE" .
+
+if [[ -n ${FORGE_PORTAL_PUSH:-} ]]; then
+  echo "==> push $FORGE_PORTAL_PUSH"
+  "$ENGINE" tag "$IMAGE" "$FORGE_PORTAL_PUSH"
+  "$ENGINE" push --quiet "$FORGE_PORTAL_PUSH"
+  echo "Done: $FORGE_PORTAL_PUSH"
+  exit 0
+fi
 
 echo "==> load into kind cluster '$CLUSTER'"
 archive=$(mktemp --suffix=.tar)

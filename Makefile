@@ -50,6 +50,19 @@ lint: ## Offline checks: helm lint, render every platform chart, kubeconform
 down: ## Delete the kind cluster
 	kind delete cluster --name '$(CLUSTER_NAME)'
 
+.PHONY: cloud-plan cloud-up cloud-down cloud-status
+cloud-plan: ## AWS: terraform plan for VPC/EKS/IAM (ADR 0014; needs `aws login`)
+	@scripts/cloud.sh plan
+
+cloud-up: ## AWS: create EKS with Terraform and bootstrap the platform on it (costs money while up)
+	@scripts/cloud.sh up
+
+cloud-down: ## AWS: remove the platform's load balancer and volumes, then terraform destroy
+	@scripts/cloud.sh down
+
+cloud-status: ## AWS: cluster, Argo CD apps and URLs
+	@scripts/cloud.sh status
+
 .PHONY: demo
 demo: ## Run the demo flow (see docs/demo-script.md)
 	@echo "demo: not implemented yet (see docs/demo-script.md)"

@@ -1,0 +1,41 @@
+region: us-east-1 # overridden by platform-apps
+secretsPrefix: forge # Secrets Manager names: <prefix>/<namespace>/<name> (infra/terraform)
+refreshInterval: 1m
+
+# Kubernetes Secrets the platform needs; on kind scripts/bootstrap.sh creates them directly.
+# from: a Secrets Manager entry whose JSON keys become the Secret's keys (dataFrom.extract).
+# keys: single keys taken from another entry, <namespace>/<name>:<property>.
+secrets:
+  - namespace: cert-manager
+    name: forge-local-ca
+    type: kubernetes.io/tls
+    from: cert-manager/forge-local-ca
+  - namespace: monitoring
+    name: grafana-admin
+    from: monitoring/grafana-admin
+  - namespace: keycloak
+    name: forge-realm-secrets
+    from: keycloak/forge-realm-secrets
+  - namespace: portal
+    name: portal-secrets
+    from: portal/portal-secrets
+    keys:
+      keycloak-client-secret: keycloak/forge-realm-secrets:portal-client-secret
+      keycloak-scaffolder-client-secret: keycloak/forge-realm-secrets:scaffolder-client-secret
+  - namespace: portal
+    name: github-app
+    from: portal/github-app
+  - namespace: kyverno
+    name: ghcr-pull
+    type: kubernetes.io/dockerconfigjson
+    from: kyverno/ghcr-pull
+  - namespace: argocd
+    name: argocd-oidc
+    labels:
+      app.kubernetes.io/part-of: argocd
+    keys:
+      clientSecret: keycloak/forge-realm-secrets:argocd-client-secret
+  - namespace: monitoring
+    name: grafana-oidc
+    keys:
+      GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET: keycloak/forge-realm-secrets:grafana-client-secret

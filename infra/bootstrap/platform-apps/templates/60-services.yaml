@@ -1,3 +1,4 @@
+{{- if .Values.services.enabled }}
 # Wave 5: scaffolded services (ADR 0007). Every folder <env>/<name>/ in the GitOps repo with a
 # config.yaml becomes the Application <name>-<env>: chart from the service repo, values from
 # the GitOps repo. The services project limits what those Applications may deploy.
@@ -81,3 +82,4 @@ spec:
         syncOptions:
           - CreateNamespace=true
           - ServerSideApply=true
+{{- end }}
