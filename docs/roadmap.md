@@ -50,7 +50,7 @@ Done when FastAPI, React (Vite) and library templates exist and Trivy, Cosign an
 - [ ] `fastapi-service`
 - [ ] `react-app` (React + Vite single-page app; [ADR 0009](adr/0009-react-vite-and-nextjs-frontend-templates.md))
 - [ ] `ts-library` + private npm registry
-- [ ] Trivy gate, Cosign keyless signing, Syft SBOM
+- [x] Trivy gate, Cosign keyless signing, Syft SBOM (`ci-v2`; Kyverno rejects unsigned images in prod, verified live)
 - [ ] Promotion PR to prod + automatic rollback
 
 ## Week 6: Cloud mode + polish
