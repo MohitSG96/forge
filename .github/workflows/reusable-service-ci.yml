@@ -1,5 +1,5 @@
 # The one pipeline every generated service calls (v2: v1 plus Trivy, Syft, Cosign; ADR 0011).
-# Callers pin a tag:  uses: MohitSG96/forge/.github/workflows/reusable-service-ci.yml@ci-v2
+# Callers pin a tag:  uses: MohitSG96/forge/.github/workflows/reusable-service-ci.yml@ci-v2.1
 # and grant         permissions: { contents: read, packages: write, id-token: write }
 #
 # Every run:     lint, test, build, image build, Trivy scan of that image. The scan fails the run
