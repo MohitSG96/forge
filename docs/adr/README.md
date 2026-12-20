@@ -13,3 +13,6 @@ New ADR: `/new-adr` skill, or copy [0000-template.md](0000-template.md).
 | [0007](0007-service-delivery-gitops-repo.md) | Service delivery through a GitOps repo in the GitHub org | Accepted |
 | [0008](0008-scaffolder-actions-credentials.md) | Forge scaffolder actions and their credentials | Accepted |
 | [0009](0009-react-vite-and-nextjs-frontend-templates.md) | React (Vite) and Next.js frontend templates instead of a micro-frontend | Accepted |
+| [0010](0010-library-registry-github-packages.md) | ts-library publishes to GitHub Packages | Accepted |
+| [0011](0011-supply-chain-signing-and-admission.md) | Image scanning, signing, SBOMs, admission checks and GHCR pull credentials | Accepted |
+| [0012](0012-promotion-and-canary-rollouts.md) | Promotion to prod by pull request and canary releases with Argo Rollouts | Accepted |
