@@ -1,0 +1,203 @@
+# The one pipeline every generated service calls (v1: lint, test, build, push, tag bump).
+# Callers pin a tag:  uses: MohitSG96/forge/.github/workflows/reusable-service-ci.yml@ci-v1
+#
+# Pull requests: lint, test, build, image build without push.
+# Push to main:  the same, then push ghcr.io/<owner>/<service>:<sha> and set image.tag in the
+#                GitOps repo (<env>/<service>/values.yaml). If that file is not on main yet
+#                (the template's GitOps PR is still open), the PR branch gets the tag instead.
+#
+# Org secrets (passed with `secrets: inherit`): FORGE_APP_CLIENT_ID, FORGE_APP_PRIVATE_KEY,
+# the Forge GitHub App, which needs Contents: write on the GitOps repo (ADR 0007).
+# Trivy, Cosign and Syft arrive in v2 (roadmap week 5).
+name: reusable-service-ci
+
+on:
+  workflow_call:
+    inputs:
+      service-name:
+        description: Service name; also the image name and the GitOps folder name
+        required: true
+        type: string
+      language:
+        description: node | python
+        required: true
+        type: string
+      gitops-repo:
+        description: owner/repo of the GitOps repository
+        required: false
+        type: string
+        default: dev-forge-tiger/forge-gitops
+      gitops-env:
+        description: Environment folder whose image tag is bumped on main
+        required: false
+        type: string
+        default: dev
+      node-version:
+        required: false
+        type: string
+        default: "22"
+      python-version:
+        required: false
+        type: string
+        default: "3.12"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: Lint, test, build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check inputs
+        env:
+          LANGUAGE: ${{ inputs.language }}
+          SERVICE: ${{ inputs.service-name }}
+        run: |
+          case "$LANGUAGE" in node|python) ;; *) echo "::error::language must be node or python"; exit 1;; esac
+          [[ $SERVICE =~ ^[a-z][a-z0-9-]{1,38}[a-z0-9]$ ]] || { echo "::error::invalid service-name"; exit 1; }
+
+      # Node: pnpm through corepack (packageManager pinned in package.json)
+      - if: inputs.language == 'node'
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node-version }}
+      - if: inputs.language == 'node'
+        name: Install, lint, test, build
+        run: |
+          corepack enable
+          pnpm install --frozen-lockfile
+          pnpm lint
+          pnpm test
+          pnpm build
+
+      # Python: uv
+      - if: inputs.language == 'python'
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          python-version: ${{ inputs.python-version }}
+      - if: inputs.language == 'python'
+        name: Install, lint, test
+        run: |
+          uv sync --frozen
+          uv run ruff check .
+          uv run pytest
+
+  image:
+    name: Container image
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      packages: write
+    outputs:
+      tag: ${{ steps.meta.outputs.tag }}
+      pushed: ${{ steps.meta.outputs.push }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: meta
+        name: Image name and tag
+        env:
+          OWNER: ${{ github.repository_owner }}
+          SERVICE: ${{ inputs.service-name }}
+          PUSH: ${{ github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+        run: |
+          echo "image=ghcr.io/${OWNER,,}/${SERVICE}" >> "$GITHUB_OUTPUT"
+          echo "tag=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
+          echo "push=${PUSH}" >> "$GITHUB_OUTPUT"
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - if: steps.meta.outputs.push == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: ${{ steps.meta.outputs.push == 'true' }}
+          tags: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  gitops:
+    name: Bump image tag in GitOps
+    needs: image
+    if: needs.image.outputs.pushed == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    concurrency:
+      group: gitops-${{ inputs.gitops-repo }}-${{ inputs.service-name }}
+      cancel-in-progress: false
+    steps:
+      - id: repo
+        name: Split gitops-repo
+        env:
+          GITOPS_REPO: ${{ inputs.gitops-repo }}
+        run: |
+          [[ $GITOPS_REPO =~ ^([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)$ ]] || { echo "::error::gitops-repo must be owner/repo"; exit 1; }
+          echo "owner=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          echo "name=${BASH_REMATCH[2]}" >> "$GITHUB_OUTPUT"
+      - id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.FORGE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FORGE_APP_PRIVATE_KEY }}
+          owner: ${{ steps.repo.outputs.owner }}
+          repositories: ${{ steps.repo.outputs.name }}
+          permission-contents: write
+      - name: Set image.tag
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          GITOPS_REPO: ${{ inputs.gitops-repo }}
+          ENV_DIR: ${{ inputs.gitops-env }}
+          SERVICE: ${{ inputs.service-name }}
+          TAG: ${{ needs.image.outputs.tag }}
+        run: |
+          set -euo pipefail
+          file="${ENV_DIR}/${SERVICE}/values.yaml"
+          bot_id=$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)
+          git config --global user.name "${APP_SLUG}[bot]"
+          git config --global user.email "${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+          git clone --quiet --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${GITOPS_REPO}.git" gitops
+          cd gitops
+          branch=main
+          if [[ ! -f $file ]]; then
+            # The template's GitOps PR (branch add-<service>-<env>) has not been merged yet.
+            branch="add-${SERVICE}-${ENV_DIR}"
+            if ! git fetch --quiet --depth 1 origin "$branch"; then
+              echo "::warning::${file} is neither on main nor on ${branch}; nothing to bump"
+              exit 0
+            fi
+            git checkout --quiet -B "$branch" FETCH_HEAD
+          fi
+          for attempt in 1 2 3; do
+            yq -i ".image.tag = \"${TAG}\"" "$file"
+            if git diff --quiet; then echo "image.tag already ${TAG}"; exit 0; fi
+            git commit --quiet -am "chore(${SERVICE}): deploy ${TAG:0:7} to ${ENV_DIR}"
+            if git push --quiet origin "HEAD:${branch}"; then
+              echo "::notice::${file} on ${branch} now uses ${TAG}"
+              exit 0
+            fi
+            echo "push rejected (attempt ${attempt}), rebasing"
+            git fetch --quiet --depth 1 origin "$branch"
+            git reset --quiet --hard FETCH_HEAD
+          done
+          echo "::error::could not push the tag bump"
+          exit 1

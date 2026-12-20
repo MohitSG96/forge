@@ -39,20 +39,8 @@ for d in docs:
         yaml.safe_dump(src.get("helm", {}).get("valuesObject", {}), f)
     print("\t".join([name, d["spec"]["destination"]["namespace"], src["repoURL"], src["chart"], str(src["targetRevision"]), values]))
 EOF
-# Charts are cached (pinned versions never change) and fetched with retries.
-CACHE=${XDG_CACHE_HOME:-$HOME/.cache}/forge/charts
-mkdir -p "$CACHE"
-fetch_chart() { # repo chart version -> prints path to .tgz
-  local tgz="$CACHE/$2-${3#v}.tgz" alt="$CACHE/$2-$3.tgz" i
-  for f in "$tgz" "$alt"; do [[ -s $f ]] && { echo "$f"; return; }; done
-  for i in 1 2 3 4; do
-    if helm pull "$2" --repo "$1" --version "$3" -d "$CACHE" >/dev/null 2>&1; then
-      for f in "$tgz" "$alt"; do [[ -s $f ]] && { echo "$f"; return; }; done
-    fi
-    echo "    fetch $2 $3 failed (attempt $i), retrying" >&2; sleep $(( i * 5 ))
-  done
-  return 1
-}
+# shellcheck source=lib/charts.sh
+source "$(dirname "$0")/lib/charts.sh"
 
 while IFS=$'\t' read -r name ns repo chart version values; do
   printf '  %-26s %s %s\n' "$name" "$chart" "$version"

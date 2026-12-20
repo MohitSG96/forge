@@ -32,7 +32,7 @@ Done when the portal is deployed by Argo CD, login goes through Keycloak and Git
 
 ## Week 3: First golden paths (NestJS, Express)
 Done when each template creates a repo with Dockerfile, Helm chart, CI and catalog-info, and the service runs in the cluster.
-- [ ] Service contract confirmed
+- [x] Service contract confirmed (Helm values and GitOps entry added; ADR 0007)
 - [ ] `templates/nestjs-service` template + skeleton
 - [ ] `templates/express-service` template + skeleton (ADR 0006)
 - [ ] `reusable-service-ci.yml` v1 (lint, test, build, push, tag bump)

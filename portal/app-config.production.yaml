@@ -74,6 +74,11 @@ catalog:
     pullRequestBranchName: backstage-integration
   rules:
     - allow: [Component, System, API, Resource, Location]
+    # Templates only from the Forge repo's templates/ folder, never from discovered repos.
+    - allow: [Template]
+      locations:
+        - type: url
+          pattern: ${FORGE_REPO_BLOB_URL}/templates/*/template.yaml
   locations:
     - type: file
       target: ./catalog/org.yaml
@@ -81,6 +86,9 @@ catalog:
         - allow: [User, Group]
     # The Forge system itself, read from GitHub at the revision Argo CD tracks.
     - type: url
-      target: ${FORGE_CATALOG_URL}
+      target: ${FORGE_REPO_BLOB_URL}/catalog-info.yaml
       rules:
         - allow: [System, Component, API, Resource, Location]
+    # Golden-path templates (allowed by the Template rule above)
+    - type: url
+      target: ${FORGE_REPO_BLOB_URL}/templates/*/template.yaml

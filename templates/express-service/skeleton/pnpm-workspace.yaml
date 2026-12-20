@@ -1,0 +1,7 @@
+# pnpm settings (this is a single-package repo, not a workspace).
+# Dependencies allowed (true) or refused (false) to run install scripts.
+allowBuilds:
+  '@prisma/engines': true
+  '@scarf/scarf': false # usage telemetry from swagger-ui-dist
+  esbuild: true
+  prisma: true

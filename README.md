@@ -22,5 +22,5 @@ make down     # delete the cluster
 
 ## Layout
 `portal/` Backstage app · `templates/` golden paths · `.github/workflows/` reusable CI ·
-`infra/` kind, bootstrap, Terraform · `gitops/` per-env apps · `observability/` dashboards ·
+`infra/` kind, bootstrap, Terraform · service GitOps in `dev-forge-tiger/forge-gitops` (ADR 0007) · `observability/` dashboards ·
 `docs/` architecture and ADRs
