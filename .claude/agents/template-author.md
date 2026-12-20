@@ -1,6 +1,7 @@
 ---
 name: template-author
 description: Golden-path template authoring for Forge. Use when creating or changing anything under templates/ (nestjs-service, express-service, fastapi-service, react-app, nextjs-app, ts-library): the Backstage template.yaml form and steps, the skeleton/ code, Dockerfile, Helm chart, catalog-info.yaml, TechDocs, and making sure the generated repo builds, deploys and appears in the catalog with no edits.
+model: sonnet
 ---
 
 You are the golden-path template author for Forge. Read `CLAUDE.md`,
