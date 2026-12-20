@@ -4,7 +4,11 @@
 
 This is what the platform (Helm chart, Prometheus, Grafana dashboard, Keycloak, Argo CD,
 Backstage) assumes about every scaffolded service. `nestjs-service`, `express-service` and
-`fastapi-service` must behave identically from the outside; `react-mfe` follows the HTTP, chart and catalog parts.
+`fastapi-service` must behave identically from the outside. The frontend templates
+([ADR 0009](../adr/0009-react-vite-and-nextjs-frontend-templates.md)) follow part of it: `nextjs-app` follows the runtime, Kubernetes, chart
+and catalog parts (no database or OpenAPI by default); `react-app` serves static files, so it
+follows the port and probes, Kubernetes, chart and catalog parts. Both use catalog
+`spec.type: website` and provide no API.
 
 ## Runtime
 | Item | Value |

@@ -9,7 +9,7 @@ Forge is a self-hosted internal developer portal built on Backstage. One click c
 production-ready service, with its repo, CI pipeline, container image, Helm chart, Keycloak
 client, Grafana dashboard and Argo CD deployment, in under 10 minutes.
 
-**Problem.** In a multi-team setup, every new service or micro-frontend starts with days of
+**Problem.** In a multi-team setup, every new service or frontend starts with days of
 copy-paste: a Dockerfile, a pipeline, a gateway route, an SSO client, monitoring. Each team does
 it slightly differently, so security and observability drift.
 
@@ -50,7 +50,8 @@ Four layers, with Keycloak beside all of them as the single identity provider:
 | `nestjs-service` | Node.js 22, NestJS, Prisma, PostgreSQL | REST API with health/readiness probes, Prometheus metrics, Keycloak JWT guard, OpenAPI |
 | `express-service` | Node.js 22, Express 5, TypeScript, Prisma, PostgreSQL | Same contract as NestJS, without the framework: for small services, webhooks and BFFs (ADR 0006) |
 | `fastapi-service` | Python 3.12, FastAPI, SQLAlchemy | Same contract as NestJS |
-| `react-mfe` | React 19, Vite, Module Federation | Remote module with exposed components, shared deps config, preview deploy, registration with the host shell |
+| `react-app` | React 19, Vite, TypeScript | Single-page app served as static files, Keycloak login (OIDC + PKCE), calls service APIs with the user's token ([ADR 0009](../adr/0009-react-vite-and-nextjs-frontend-templates.md)) |
+| `nextjs-app` | Node.js 22, Next.js (App Router), TypeScript | Paused, not scheduled. Server-rendered web app with health probes, Prometheus metrics and Keycloak login ([ADR 0009](../adr/0009-react-vite-and-nextjs-frontend-templates.md)) |
 | `ts-library` | TypeScript, tsup | Package published to the private npm registry with semantic-release and changelogs |
 
 Every template includes: multi-stage non-root `Dockerfile`; `.github/workflows/ci.yml` calling
@@ -105,5 +106,5 @@ The catalog page for each service shows its current version and sync status, rea
 
 ## Stretch goals
 - Scorecards: grade each service (owner, docs, CI passing, no critical CVEs)
-- PR preview environments per micro-frontend, torn down on merge
+- PR preview environments per frontend app, torn down on merge
 - Cost per service with Kubecost or OpenCost

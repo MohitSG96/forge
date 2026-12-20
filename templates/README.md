@@ -5,7 +5,8 @@
 | `nestjs-service/` | Week 3: built; verified by scaffolder dry-run render, CI steps, image, chart. End-to-end run pending |
 | `express-service/` | Week 3 (ADR 0006): built; verified like `nestjs-service`. End-to-end run pending |
 | `fastapi-service/` | Week 5 |
-| `react-mfe/` | Week 5 |
+| `react-app/` | Week 5 (ADR 0009) |
+| `nextjs-app/` | Paused (ADR 0009); in the roadmap's stretch list |
 | `ts-library/` | Week 5 |
 
 Each template folder holds `template.yaml` (Backstage `scaffolder.backstage.io/v1beta3`),
