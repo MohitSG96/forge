@@ -1,11 +1,14 @@
 # Promotes a service's dev image to prod by pull request (ADR 0012). Called from the service repo's
 # promote.yml (workflow_dispatch); ships with the service pipeline under the same tags:
-#   uses: MohitSG96/forge/.github/workflows/reusable-promote.yml@ci-v2.1
+#   uses: MohitSG96/forge/.github/workflows/reusable-promote.yml@ci-v2.2
 # Callers grant  permissions: { contents: read, packages: read }
 #
-# 1. Tag: the `tag` input, or image.tag in dev/<service>/values.yaml of the GitOps repo.
+# 1. What to promote (ADR 0013): the `ref` input, a git tag (v1.4.0), branch (release/1.4) or
+#    commit of the calling repository, resolved to its commit SHA; empty = image.tag in
+#    dev/<service>/values.yaml of the GitOps repo. (`tag`, a commit SHA, is the ci-v2.1 name.)
 # 2. cosign verify: the image must carry a keyless signature from reusable-service-ci.yml at a
-#    ci-v* tag (ADR 0011), made by a run of the calling repository.
+#    ci-v* tag (ADR 0011), made by a run of the calling repository on its default branch or on
+#    a branch matching `source-branches` (default release/*).
 # 3. prod/<service>/: the first promotion creates config.yaml and values.yaml from the dev entry
 #    (ingress host <service>.prod.<domain>, prod rollout settings from PROD_DEFAULTS below, then the
 #    `prod-values` input); later promotions change image.tag only. Every promotion also pins
@@ -25,11 +28,21 @@ on:
         description: Service name; also the image name and the GitOps folder name
         required: true
         type: string
-      tag:
-        description: Image tag to promote; empty = the tag currently in dev
+      ref:
+        description: Git tag, branch or commit of the calling repo to promote; empty = the version running in dev
         required: false
         type: string
         default: ""
+      tag:
+        description: Image tag (full commit SHA) to promote; the ci-v2.1 input, use `ref` instead
+        required: false
+        type: string
+        default: ""
+      source-branches:
+        description: Space-separated branch globs (besides the default branch) whose signed builds may go to prod
+        required: false
+        type: string
+        default: release/*
       gitops-repo:
         description: owner/repo of the GitOps repository
         required: false
@@ -59,6 +72,9 @@ on:
       tag:
         description: The promoted image tag
         value: ${{ jobs.promote.outputs.tag }}
+      source-branch:
+        description: Branch whose CI run signed the promoted image
+        value: ${{ jobs.promote.outputs.source-branch }}
 
 permissions:
   contents: read
@@ -87,12 +103,15 @@ jobs:
     outputs:
       pull-request: ${{ steps.pr.outputs.url }}
       tag: ${{ steps.source.outputs.tag }}
+      source-branch: ${{ steps.verify.outputs.branch }}
     steps:
       - id: repo
         name: Check inputs
         env:
           SERVICE: ${{ inputs.service-name }}
+          REF: ${{ inputs.ref }}
           TAG: ${{ inputs.tag }}
+          SOURCE_BRANCHES: ${{ inputs.source-branches }}
           GITOPS_REPO: ${{ inputs.gitops-repo }}
           DOMAIN: ${{ inputs.domain }}
           PROD_VALUES: ${{ inputs.prod-values }}
@@ -100,6 +119,9 @@ jobs:
           set -euo pipefail
           [[ $SERVICE =~ ^[a-z][a-z0-9-]{1,38}[a-z0-9]$ ]] || { echo "::error::invalid service-name"; exit 1; }
           [[ -z $TAG || $TAG =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || { echo "::error::invalid tag"; exit 1; }
+          [[ -z $REF || ( $REF =~ ^[A-Za-z0-9_][A-Za-z0-9_./-]{0,199}$ && $REF != *..* ) ]] || { echo "::error::invalid ref"; exit 1; }
+          [[ -z $REF || -z $TAG ]] || { echo "::error::give ref or tag, not both"; exit 1; }
+          [[ $SOURCE_BRANCHES =~ ^[A-Za-z0-9_./*\ -]*$ ]] || { echo "::error::invalid source-branches"; exit 1; }
           [[ $DOMAIN =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] || { echo "::error::invalid domain"; exit 1; }
           if [[ -n $PROD_VALUES ]]; then
             yq -e 'tag == "!!map"' <<<"$PROD_VALUES" > /dev/null || { echo "::error::prod-values must be a YAML map"; exit 1; }
@@ -107,6 +129,27 @@ jobs:
           [[ $GITOPS_REPO =~ ^([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)$ ]] || { echo "::error::gitops-repo must be owner/repo"; exit 1; }
           echo "owner=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
           echo "name=${BASH_REMATCH[2]}" >> "$GITHUB_OUTPUT"
+
+      - id: resolve
+        name: Resolve the ref
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REF: ${{ inputs.ref }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          sha=$TAG release=""
+          if [[ -n $REF ]]; then
+            if ! sha=$(gh api "repos/${GITHUB_REPOSITORY}/commits/${REF}" --jq .sha 2>/dev/null); then
+              echo "::error::'${REF}' is not a tag, branch or commit of ${GITHUB_REPOSITORY}"
+              exit 1
+            fi
+            # A git tag names the release in the pull request; a branch or SHA does not.
+            gh api "repos/${GITHUB_REPOSITORY}/git/ref/tags/${REF}" > /dev/null 2>&1 && release=$REF
+            echo "::notice::${REF} is commit ${sha}"
+          fi
+          echo "sha=${sha}" >> "$GITHUB_OUTPUT"
+          echo "release=${release}" >> "$GITHUB_OUTPUT"
 
       - id: app-token
         uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
@@ -124,7 +167,7 @@ jobs:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
           GITOPS_REPO: ${{ inputs.gitops-repo }}
           SERVICE: ${{ inputs.service-name }}
-          TAG: ${{ inputs.tag }}
+          TAG: ${{ steps.resolve.outputs.sha }}
         run: |
           set -euo pipefail
           git clone --quiet --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${GITOPS_REPO}.git" gitops
@@ -159,20 +202,43 @@ jobs:
           IMAGE: ${{ steps.source.outputs.repository }}:${{ steps.source.outputs.tag }}
           REGISTRY_USER: ${{ github.actor }}
           REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          SOURCE_BRANCHES: ${{ inputs.source-branches }}
         run: |
           set -euo pipefail
           cosign login ghcr.io --username "$REGISTRY_USER" --password-stdin <<<"$REGISTRY_TOKEN" > /dev/null
-          if ! out=$(cosign verify "$IMAGE" \
-                --certificate-oidc-issuer "$SIGNER_ISSUER" \
-                --certificate-identity-regexp "$SIGNER_IDENTITY" \
-                --certificate-github-workflow-repository "$GITHUB_REPOSITORY" \
-                --output json); then
-            echo "::error::${IMAGE} has no valid signature from reusable-service-ci.yml@ci-v* built by ${GITHUB_REPOSITORY}; refusing to promote"
-            exit 1
+          # The certificate records the branch of the CI run that signed the image. cosign matches
+          # it exactly, so try the default branch, then each existing branch matching
+          # source-branches (ADR 0013).
+          default=$(gh api "repos/${GITHUB_REPOSITORY}" --jq .default_branch)
+          candidates=("$default")
+          if [[ -n $SOURCE_BRANCHES ]]; then
+            read -ra patterns <<<"$SOURCE_BRANCHES"
+            while IFS= read -r b; do
+              for pattern in "${patterns[@]}"; do
+                # shellcheck disable=SC2053 # the pattern is a glob on purpose
+                if [[ $b != "$default" && $b == $pattern ]]; then candidates+=("$b"); break; fi
+              done
+            done < <(gh api --paginate "repos/${GITHUB_REPOSITORY}/branches?per_page=100" --jq '.[].name')
           fi
-          digest=$(jq -r 'first(.[].critical.image."docker-manifest-digest" // empty) // ""' <<<"$out" 2>/dev/null || true)
-          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
-          echo "::notice::${IMAGE} signature verified${digest:+ (${digest})}"
+          for b in "${candidates[@]}"; do
+            if out=$(cosign verify "$IMAGE" \
+                  --certificate-oidc-issuer "$SIGNER_ISSUER" \
+                  --certificate-identity-regexp "$SIGNER_IDENTITY" \
+                  --certificate-github-workflow-repository "$GITHUB_REPOSITORY" \
+                  --certificate-github-workflow-ref "refs/heads/${b}" \
+                  --output json 2>/dev/null); then
+              digest=$(jq -r 'first(.[].critical.image."docker-manifest-digest" // empty) // ""' <<<"$out" 2>/dev/null || true)
+              {
+                echo "digest=${digest}"
+                echo "branch=${b}"
+              } >> "$GITHUB_OUTPUT"
+              echo "::notice::${IMAGE} signature verified, built on ${b}${digest:+ (${digest})}"
+              exit 0
+            fi
+          done
+          echo "::error::${IMAGE} has no valid signature from reusable-service-ci.yml@ci-v* built by ${GITHUB_REPOSITORY} on ${candidates[*]}; refusing to promote"
+          exit 1
 
       - id: pr
         name: Write prod/ and open the pull request
@@ -186,6 +252,8 @@ jobs:
           IMAGE: ${{ steps.source.outputs.repository }}
           TAG: ${{ steps.source.outputs.tag }}
           DIGEST: ${{ steps.verify.outputs.digest }}
+          SOURCE_BRANCH: ${{ steps.verify.outputs.branch }}
+          RELEASE: ${{ steps.resolve.outputs.release }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           set -euo pipefail
@@ -247,6 +315,8 @@ jobs:
           git add "$prod"
           short=${TAG:0:7}
           [[ $TAG =~ ^[0-9a-f]{40}$ ]] || short=$TAG
+          label=${RELEASE:+${RELEASE} (${short})}
+          label=${label:-$short}
           if git diff --cached --quiet; then
             if [[ -z $pr_url ]]; then   # branch started from main: prod on main already has this tag
               echo "::notice::prod already runs ${TAG}; nothing to promote"
@@ -255,7 +325,7 @@ jobs:
               exit 0
             fi
           else
-            if $first; then msg="feat(prod): add ${SERVICE} at ${short}"; else msg="chore(${SERVICE}): promote ${short} to prod"; fi
+            if $first; then msg="feat(prod): add ${SERVICE} at ${label}"; else msg="chore(${SERVICE}): promote ${label} to prod"; fi
             git commit --quiet -m "$msg" -m "Image: ${IMAGE}:${TAG}${DIGEST:+ (${DIGEST})}" -m "Promoted by ${RUN_URL}"
             if [[ -n $pr_url ]]; then
               git push --quiet origin "HEAD:${branch}"
@@ -264,12 +334,13 @@ jobs:
             fi
           fi
 
-          title="Promote ${SERVICE} ${short} to prod"
+          title="Promote ${SERVICE} ${label} to prod"
           body=$(cat <<EOF
           Promotes \`${SERVICE}\` to the \`prod\` environment (ADR 0012).
 
-          - Image: \`${IMAGE}:${TAG}\`${DIGEST:+ (\`${DIGEST}\`)}
-          - Signature: verified with \`cosign verify\` (keyless, \`reusable-service-ci.yml@ci-v*\`, built by \`${GITHUB_REPOSITORY}\`)
+          - Image: \`${IMAGE}:${TAG}\`${DIGEST:+ (\`${DIGEST}\`)}${RELEASE:+
+          - Release: \`${RELEASE}\`}
+          - Signature: verified with \`cosign verify\` (keyless, \`reusable-service-ci.yml@ci-v*\`, built by \`${GITHUB_REPOSITORY}\` on \`${SOURCE_BRANCH}\`)
           - ${change}
           - Requested by @${GITHUB_ACTOR} in ${RUN_URL}
 

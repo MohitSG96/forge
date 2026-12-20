@@ -2,7 +2,8 @@
 
 **Status:** Confirmed in week 3; week 5 adds canary releases, the GHCR pull secret, signed images
 and prod ([ADR 0011](../adr/0011-supply-chain-signing-and-admission.md),
-[ADR 0012](../adr/0012-promotion-and-canary-rollouts.md)). Changes need an ADR and must be
+[ADR 0012](../adr/0012-promotion-and-canary-rollouts.md)); `ci-v2.2` adds git-tag and release-branch
+releases ([ADR 0013](../adr/0013-release-models-tags-and-release-branches.md)). Changes need an ADR and must be
 applied to every template.
 
 This is what the platform (Helm chart, Prometheus, Grafana dashboard, Keycloak, Argo CD,
@@ -104,20 +105,22 @@ In `dev-forge-tiger/forge-gitops`, one folder per service and environment:
 <env>/<name>/config.yaml   # name, team, repoURL, chartPath, targetRevision
 <env>/<name>/values.yaml   # Helm values above; CI updates image.tag
 ```
-`dev/` is written by the scaffolder and by CI on every build of `main`. `prod/` is written only by
+`dev/` is written by the scaffolder and by CI on every build of `main` (not of release branches). `prod/` is written only by
 the promotion pull request (`reusable-promote.yml`, branch `promote-<name>-prod`); the first one
 creates the folder from the dev entry with host `<name>.prod.<domain>` and `rollout.pause: 5m`,
 later ones change `image.tag` only.
 
-## CI callers ([ADR 0011](../adr/0011-supply-chain-signing-and-admission.md), [ADR 0012](../adr/0012-promotion-and-canary-rollouts.md))
-Every service repo has two thin callers of this repo's reusable workflows at tag `ci-v2`:
-- `.github/workflows/ci.yml` -> `reusable-service-ci.yml` with `service-name`, `language`
+## CI callers ([ADR 0011](../adr/0011-supply-chain-signing-and-admission.md), [ADR 0012](../adr/0012-promotion-and-canary-rollouts.md), [ADR 0013](../adr/0013-release-models-tags-and-release-branches.md))
+Every service repo has two thin callers of this repo's reusable workflows at tag `ci-v2.2`:
+- `.github/workflows/ci.yml` (`push` to `main` and `release/**`, `pull_request`) -> `reusable-service-ci.yml` with `service-name`, `language`
   (`node` | `python`), `gitops-repo`; grants `permissions: { contents: read, packages: write,
   id-token: write }` (`id-token` for the Cosign keyless signature). Images must pass the Trivy
-  gate: no CRITICAL vulnerability that has a fix.
-- `.github/workflows/promote.yml` (`workflow_dispatch`, optional input `tag`) ->
-  `reusable-promote.yml` with `service-name`, `tag`, `gitops-repo`, `domain`; grants
-  `permissions: { contents: read, packages: read }`.
+  gate: no CRITICAL vulnerability that has a fix. `main` publishes, signs and deploys to dev;
+  `release/*` publishes and signs only. Image tags (`<sha>`) are never overwritten.
+- `.github/workflows/promote.yml` (`workflow_dispatch` with optional input `ref`, and `release:
+  published`) -> `reusable-promote.yml` with `service-name`, `ref` (git tag, branch or commit;
+  empty = what runs in dev), `gitops-repo`, `domain`; grants `permissions: { contents: read,
+  packages: read }`. Only images signed by CI on `main` or `release/*` can be promoted.
 Both pass the org secrets `FORGE_APP_CLIENT_ID` and `FORGE_APP_PRIVATE_KEY`.
 An ApplicationSet turns each folder into the Argo CD Application `<name>-<env>` in
 namespace `<team>-<env>`, project `services`.

@@ -16,3 +16,4 @@ New ADR: `/new-adr` skill, or copy [0000-template.md](0000-template.md).
 | [0010](0010-library-registry-github-packages.md) | ts-library publishes to GitHub Packages | Accepted |
 | [0011](0011-supply-chain-signing-and-admission.md) | Image scanning, signing, SBOMs, admission checks and GHCR pull credentials | Accepted |
 | [0012](0012-promotion-and-canary-rollouts.md) | Promotion to prod by pull request and canary releases with Argo Rollouts | Accepted |
+| [0013](0013-release-models-tags-and-release-branches.md) | Release models: trunk, git tags and release branches | Accepted |
