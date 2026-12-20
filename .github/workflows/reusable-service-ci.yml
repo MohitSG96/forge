@@ -1,15 +1,24 @@
-# The one pipeline every generated service calls (v1: lint, test, build, push, tag bump).
-# Callers pin a tag:  uses: MohitSG96/forge/.github/workflows/reusable-service-ci.yml@ci-v1.1
+# The one pipeline every generated service calls (v2: v1 plus Trivy, Syft, Cosign; ADR 0011).
+# Callers pin a tag:  uses: MohitSG96/forge/.github/workflows/reusable-service-ci.yml@ci-v2
+# and grant         permissions: { contents: read, packages: write, id-token: write }
 #
-# Pull requests: lint, test, build, image build without push.
-# Push to main:  the same, then push ghcr.io/<owner>/<service>:<sha> and set image.tag in the
-#                GitOps repo (<env>/<service>/values.yaml). If that file is not on main yet
-#                (the template's GitOps PR is still open), the PR branch gets the tag instead.
+# Every run:     lint, test, build, image build, Trivy scan of that image. The scan fails the run
+#                on CRITICAL findings that have a fix (inputs trivy-fail-on, trivy-ignore-unfixed);
+#                HIGH findings are listed in the job summary. A .trivyignore in the repo is honoured.
+# Push to main:  push ghcr.io/<owner>/<service>:<sha>, then (job "sign", the only one with
+#                id-token: write) Syft SPDX JSON SBOM, Cosign keyless signature of the image digest
+#                and the SBOM as a Cosign attestation (--type spdxjson). Then image.tag = <sha> in the
+#                GitOps repo (<env>/<service>/values.yaml); if that file is not on main yet (the
+#                template's GitOps PR is still open), the PR branch gets the tag instead.
+#
+# Signing identity (what cosign verify and the Kyverno policy match, ADR 0011):
+#   issuer  https://token.actions.githubusercontent.com
+#   subject ^https://github\.com/MohitSG96/forge/\.github/workflows/reusable-service-ci\.yml@refs/tags/ci-v[0-9]+.*$
+# Cosign 3 stores signatures and attestations as Sigstore bundles in OCI referring artifacts.
 #
 # Org secrets FORGE_APP_CLIENT_ID and FORGE_APP_PRIVATE_KEY: the forge-ci GitHub App, which needs
 # Contents: write on the GitOps repo (ADR 0007). Callers pass them by name: `secrets: inherit`
 # only works when caller and this workflow share an owner, and service repos live in another org.
-# Trivy, Cosign and Syft arrive in v2 (roadmap week 5).
 name: reusable-service-ci
 
 on:
@@ -41,6 +50,16 @@ on:
         required: false
         type: string
         default: "3.12"
+      trivy-fail-on:
+        description: Comma-separated Trivy severities that fail the run (HIGH and CRITICAL are always reported)
+        required: false
+        type: string
+        default: CRITICAL
+      trivy-ignore-unfixed:
+        description: Ignore vulnerabilities without a released fix (in the gate and the report)
+        required: false
+        type: boolean
+        default: true
     secrets:
       FORGE_APP_CLIENT_ID:
         description: Client ID of the GitHub App that may write to the GitOps repo
@@ -48,6 +67,16 @@ on:
       FORGE_APP_PRIVATE_KEY:
         description: Private key of that GitHub App
         required: false
+    outputs:
+      image:
+        description: Image repository, ghcr.io/<owner>/<service>
+        value: ${{ jobs.image.outputs.image }}
+      tag:
+        description: Image tag (the git SHA)
+        value: ${{ jobs.image.outputs.tag }}
+      digest:
+        description: Digest of the pushed, signed image (sha256:...); empty on pull requests
+        value: ${{ jobs.image.outputs.digest }}
 
 permissions:
   contents: read
@@ -55,6 +84,13 @@ permissions:
 concurrency:
   group: ci-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  # Trivy binary, checksum-verified (same version as scripts/install-tools.sh).
+  TRIVY_VERSION: 0.77.0
+  TRIVY_SHA256: c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6
+  COSIGN_VERSION: v3.1.6
+  SYFT_VERSION: v1.58.0
 
 jobs:
   verify:
@@ -70,11 +106,18 @@ jobs:
         env:
           LANGUAGE: ${{ inputs.language }}
           SERVICE: ${{ inputs.service-name }}
+          FAIL_ON: ${{ inputs.trivy-fail-on }}
         run: |
           case "$LANGUAGE" in node|python) ;; *) echo "::error::language must be node or python"; exit 1;; esac
           [[ $SERVICE =~ ^[a-z][a-z0-9-]{1,38}[a-z0-9]$ ]] || { echo "::error::invalid service-name"; exit 1; }
+          sev='(UNKNOWN|LOW|MEDIUM|HIGH|CRITICAL)'
+          [[ $FAIL_ON =~ ^${sev}(,${sev})*$ ]] || { echo "::error::trivy-fail-on must be a comma-separated list of ${sev}"; exit 1; }
 
-      # Node: pnpm through corepack (packageManager pinned in package.json)
+      # Node: pnpm (version from packageManager in package.json), store cached by lockfile hash
+      - if: inputs.language == 'node'
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
       - if: inputs.language == 'node'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -82,13 +125,12 @@ jobs:
       - if: inputs.language == 'node'
         name: Install, lint, test, build
         run: |
-          corepack enable
           pnpm install --frozen-lockfile
           pnpm lint
           pnpm test
           pnpm build
 
-      # Python: uv
+      # Python: uv (setup-uv caches its downloads)
       - if: inputs.language == 'python'
         uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
@@ -101,16 +143,18 @@ jobs:
           uv run pytest
 
   image:
-    name: Container image
+    name: Image build, Trivy scan, push
     needs: verify
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 25
     permissions:
       contents: read
       packages: write
     outputs:
+      image: ${{ steps.meta.outputs.image }}
       tag: ${{ steps.meta.outputs.tag }}
       pushed: ${{ steps.meta.outputs.push }}
+      digest: ${{ steps.push.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -122,20 +166,21 @@ jobs:
           SERVICE: ${{ inputs.service-name }}
           PUSH: ${{ github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
         run: |
-          echo "image=ghcr.io/${OWNER,,}/${SERVICE}" >> "$GITHUB_OUTPUT"
-          echo "tag=${GITHUB_SHA}" >> "$GITHUB_OUTPUT"
-          echo "push=${PUSH}" >> "$GITHUB_OUTPUT"
+          {
+            echo "image=ghcr.io/${OWNER,,}/${SERVICE}"
+            echo "tag=${GITHUB_SHA}"
+            echo "push=${PUSH}"
+            echo "date=$(date -u +%Y-%m-%d)"
+          } >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - if: steps.meta.outputs.push == 'true'
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+
+      # 1. Build into the local Docker image store so Trivy can scan it before anything is pushed.
+      - name: Build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
-          push: ${{ steps.meta.outputs.push == 'true' }}
+          load: true
+          push: false
           tags: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
           labels: |
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
@@ -143,12 +188,181 @@ jobs:
           cache-from: type=gha
           cache-to: type=gha,mode=max
 
-  gitops:
-    name: Bump image tag in GitOps
+      # 2. Trivy. The vulnerability DB comes from mirror.gcr.io (Trivy's default, falling back to
+      #    ghcr.io/aquasecurity/trivy-db) and is cached per day, so most runs download nothing.
+      - name: Install Trivy
+        run: |
+          set -euo pipefail
+          dir="${RUNNER_TEMP}/trivy-bin"
+          mkdir -p "$dir"
+          curl -fsSL --retry 3 -o "${dir}/trivy.tgz" \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          echo "${TRIVY_SHA256}  ${dir}/trivy.tgz" | sha256sum --check --quiet
+          tar -xzf "${dir}/trivy.tgz" -C "$dir" trivy
+          echo "$dir" >> "$GITHUB_PATH"
+      - name: Restore the Trivy DB
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/trivy/db
+          key: trivy-db-${{ steps.meta.outputs.date }}
+          restore-keys: trivy-db-
+      - name: Update the Trivy DB
+        run: |
+          set -uo pipefail
+          for attempt in 1 2 3; do
+            trivy image --download-db-only --no-progress --quiet && exit 0
+            echo "Trivy DB download failed (attempt ${attempt})"
+            sleep $((attempt * 20))
+          done
+          if [[ -f ${HOME}/.cache/trivy/db/trivy.db ]]; then
+            echo "::warning::Could not refresh the Trivy DB; scanning with the cached copy"
+          else
+            echo "::error::Could not download the Trivy DB"
+            exit 1
+          fi
+      - name: Trivy scan
+        env:
+          IMAGE_REF: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+          FAIL_ON: ${{ inputs.trivy-fail-on }}
+          IGNORE_UNFIXED: ${{ inputs.trivy-ignore-unfixed }}
+        run: |
+          set -euo pipefail
+          report="${RUNNER_TEMP}/trivy.json"
+          IFS=, read -ra fail_on <<<"$FAIL_ON"
+          severities=$(printf '%s\n' HIGH CRITICAL "${fail_on[@]}" | sort -u | paste -sd, -)
+          args=(image --skip-db-update --no-progress --scanners vuln --severity "$severities"
+                --format json --output "$report" --exit-code 0)
+          [[ $IGNORE_UNFIXED == true ]] && args+=(--ignore-unfixed)
+          trivy "${args[@]}" "$IMAGE_REF"
+
+          findings=$(jq -c '[.Results[]? | .Target as $t | .Vulnerabilities[]?
+            | {id: .VulnerabilityID, sev: .Severity, pkg: .PkgName, installed: .InstalledVersion,
+               fixed: (.FixedVersion // "-"), target: $t}] | unique_by([.id, .pkg, .target])' "$report")
+          failing=$(jq --arg f "$FAIL_ON" '($f | split(",")) as $s | map(select(.sev as $v | $s | index($v))) | length' <<<"$findings")
+          {
+            echo "### Trivy: \`${IMAGE_REF}\`"
+            echo
+            echo "Gate: fail on **${FAIL_ON}**$([[ $IGNORE_UNFIXED == true ]] && echo ' with a fix (unfixed ignored)')."
+            echo
+            echo "| Severity | Findings |"
+            echo "|---|---|"
+            for s in ${severities//,/ }; do
+              echo "| ${s} | $(jq --arg s "$s" 'map(select(.sev == $s)) | length' <<<"$findings") |"
+            done
+            if [[ $(jq length <<<"$findings") -gt 0 ]]; then
+              echo
+              echo "<details><summary>Findings (first 100, most severe first)</summary>"
+              echo
+              echo "| Severity | ID | Package | Installed | Fixed | Target |"
+              echo "|---|---|---|---|---|---|"
+              jq -r '{"CRITICAL":0,"HIGH":1,"MEDIUM":2,"LOW":3,"UNKNOWN":4} as $o
+                | sort_by($o[.sev], .pkg) | .[:100][]
+                | "| \(.sev) | \(.id) | \(.pkg) | \(.installed) | \(.fixed) | \(.target) |"' <<<"$findings"
+              echo
+              echo "</details>"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+          if (( failing > 0 )); then
+            echo "::error::Trivy found ${failing} ${FAIL_ON} vulnerabilities; see the job summary"
+            exit 1
+          fi
+          echo "No ${FAIL_ON} vulnerabilities"
+
+      # 3. Main only: push the scanned image (layers come from the builder cache).
+      - if: steps.meta.outputs.push == 'true'
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - if: steps.meta.outputs.push == 'true'
+        id: push
+        name: Push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          push: true
+          # A plain image manifest: the digest Cosign signs is the image itself.
+          provenance: false
+          sbom: false
+          tags: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+          labels: |
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+
+  sign:
+    name: SBOM, Cosign signature and attestation
     needs: image
     if: needs.image.outputs.pushed == 'true'
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      packages: write   # signature and attestation are pushed next to the image
+      id-token: write   # GitHub OIDC token for Fulcio (keyless)
+    env:
+      IMAGE_REF: ${{ needs.image.outputs.image }}@${{ needs.image.outputs.digest }}
+      SBOM: ${{ github.workspace }}/sbom.spdx.json
+    steps:
+      - name: Check digest
+        env:
+          DIGEST: ${{ needs.image.outputs.digest }}
+        run: |
+          [[ $DIGEST =~ ^sha256:[0-9a-f]{64}$ ]] || { echo "::error::no image digest from the push step"; exit 1; }
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: SBOM (Syft, SPDX JSON)
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          image: ${{ env.IMAGE_REF }}
+          registry-username: ${{ github.actor }}
+          registry-password: ${{ secrets.GITHUB_TOKEN }}
+          format: spdx-json
+          output-file: ${{ env.SBOM }}
+          artifact-name: ${{ inputs.service-name }}.spdx.json
+          syft-version: ${{ env.SYFT_VERSION }}
+          upload-release-assets: false
+          dependency-snapshot: false
+      - name: Sign (keyless)
+        run: cosign sign --yes "$IMAGE_REF"
+      - name: Attest the SBOM
+        run: cosign attest --yes --type spdxjson --predicate "$SBOM" "$IMAGE_REF"
+      - name: Verify
+        env:
+          IDENTITY: ^https://github\.com/MohitSG96/forge/\.github/workflows/reusable-service-ci\.yml@refs/.+$
+          ISSUER: https://token.actions.githubusercontent.com
+        run: |
+          set -euo pipefail
+          checks=(--certificate-identity-regexp "$IDENTITY" --certificate-oidc-issuer "$ISSUER"
+                  --certificate-github-workflow-repository "$GITHUB_REPOSITORY"
+                  --certificate-github-workflow-sha "$GITHUB_SHA")
+          cosign verify "${checks[@]}" "$IMAGE_REF" > /dev/null
+          cosign verify-attestation --type spdxjson "${checks[@]}" "$IMAGE_REF" > /dev/null
+          {
+            echo "### Signed \`${IMAGE_REF}\`"
+            echo
+            echo "Cosign keyless signature and SPDX SBOM attestation verified. Check it yourself with:"
+            echo
+            echo '```sh'
+            echo "cosign verify ${IMAGE_REF} \\"
+            echo "  --certificate-oidc-issuer ${ISSUER} \\"
+            echo "  --certificate-identity-regexp '^https://github\\.com/MohitSG96/forge/\\.github/workflows/reusable-service-ci\\.yml@refs/tags/ci-v[0-9]+.*\$'"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  gitops:
+    name: Bump image tag in GitOps
+    needs: [image, sign]
+    if: needs.image.outputs.pushed == 'true' && needs.sign.result == 'success'
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions: {}
     concurrency:
       group: gitops-${{ inputs.gitops-repo }}-${{ inputs.service-name }}
       cancel-in-progress: false
@@ -177,6 +391,7 @@ jobs:
           ENV_DIR: ${{ inputs.gitops-env }}
           SERVICE: ${{ inputs.service-name }}
           TAG: ${{ needs.image.outputs.tag }}
+          IMAGE_REF: ${{ needs.image.outputs.image }}@${{ needs.image.outputs.digest }}
         run: |
           set -euo pipefail
           file="${ENV_DIR}/${SERVICE}/values.yaml"
@@ -198,7 +413,7 @@ jobs:
           for attempt in 1 2 3; do
             yq -i ".image.tag = \"${TAG}\"" "$file"
             if git diff --quiet; then echo "image.tag already ${TAG}"; exit 0; fi
-            git commit --quiet -am "chore(${SERVICE}): deploy ${TAG:0:7} to ${ENV_DIR}"
+            git commit --quiet -am "chore(${SERVICE}): deploy ${TAG:0:7} to ${ENV_DIR}" -m "Signed image: ${IMAGE_REF}"
             if git push --quiet origin "HEAD:${branch}"; then
               echo "::notice::${file} on ${branch} now uses ${TAG}"
               exit 0

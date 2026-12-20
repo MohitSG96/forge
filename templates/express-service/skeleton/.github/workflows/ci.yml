@@ -1,5 +1,6 @@
-# Calls the platform pipeline: lint, test, build, image to GHCR and,
-# on main, the image tag bump in dev-forge-tiger/forge-gitops. Keep this file a thin caller.
+# Calls the platform pipeline: lint, test, build, Trivy scan; on main also push to GHCR, Syft SBOM,
+# Cosign keyless signature and the image tag bump in dev-forge-tiger/forge-gitops (ADR 0011).
+# Keep this file a thin caller.
 name: ci
 
 on:
@@ -9,7 +10,7 @@ on:
 
 jobs:
   ci:
-    uses: MohitSG96/forge/.github/workflows/reusable-service-ci.yml@ci-v1.1
+    uses: MohitSG96/forge/.github/workflows/reusable-service-ci.yml@ci-v2
     with:
       service-name: ${{ values.name }}
       language: node
@@ -17,4 +18,4 @@ jobs:
     secrets:
       FORGE_APP_CLIENT_ID: ${{ '${{' }} secrets.FORGE_APP_CLIENT_ID }}
       FORGE_APP_PRIVATE_KEY: ${{ '${{' }} secrets.FORGE_APP_PRIVATE_KEY }}
-    permissions: { contents: read, packages: write }
+    permissions: { contents: read, packages: write, id-token: write }
