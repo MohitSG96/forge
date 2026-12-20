@@ -24,18 +24,21 @@ subject is the reusable workflow, so verifiers match
 `^https://github\.com/MohitSG96/forge/\.github/workflows/reusable-service-ci\.yml@refs/tags/ci-v[0-9]+.*$`.
 A service repo cannot produce that identity with its own workflow.
 
-**Admission (Kyverno, platform app).** A `ClusterPolicy` verifies the Cosign signature with that
-identity on Pods whose images come from `ghcr.io/dev-forge-tiger/*`:
-- in namespaces `*-prod` it **enforces** (unsigned images are rejected);
-- in namespaces `*-dev` it **audits** (policy reports only), so a service can run before its
-  first signed build.
-The policy sets `mutateDigest: false` and works on Pods only, so Kyverno never rewrites the
-Deployments or Rollouts that Argo CD owns (no sync drift).
+**Admission (Kyverno, platform app).** Kyverno 1.20 no longer runs the legacy `kyverno.io`
+`ClusterPolicy` kinds, so Forge uses the CEL policy kinds in `policies.kyverno.io/v1`
+(`infra/platform/kyverno/`). Two `ImageValidatingPolicy` objects verify the Cosign signature
+with that identity on Pods whose images come from `ghcr.io/dev-forge-tiger/*`:
+- `forge-verify-images-prod`, in namespaces `*-prod`: **Deny**, failing closed (unsigned
+  images are rejected);
+- `forge-verify-images-dev`, in namespaces `*-dev`: **Audit** (policy reports only), so a
+  service can run before its first signed build.
+Both set `mutateDigest: false` and turn autogen off (`autogen.podControllers.controllers: []`),
+so Kyverno never rewrites the Deployments or Rollouts that Argo CD owns (no sync drift).
 
 **GHCR pull credentials.** The owner creates a classic personal access token with only
 `read:packages` and stores it at `~/.local/share/forge/ghcr-pull-token` (mode 600). Bootstrap
 turns it into a `kubernetes.io/dockerconfigjson` Secret `ghcr-pull` in the `kyverno` namespace.
-A Kyverno generate policy clones it into every `*-dev` and `*-prod` namespace (synchronised),
+A Kyverno `GeneratingPolicy` (`forge-ghcr-pull`) clones it into every `*-dev` and `*-prod` namespace (synchronised),
 service charts set `imagePullSecrets: [{name: ghcr-pull}]`, and the verify policy uses the same
 Secret to read signatures. Images may stay private.
 
@@ -48,5 +51,6 @@ Secret to read signatures. Images may stay private.
 
 ## Consequences
 - Kyverno adds controllers to the laptop cluster; replicas stay at 1 with small requests.
-- Without the PAT file, bootstrap skips the pull secret and images must be public, as before.
+- Without the PAT file, bootstrap creates `ghcr-pull` with no credentials (both policies read
+  it, and the prod one fails closed), and images must be public, as before.
 - Existing services need a CI caller and chart update to the new contract.

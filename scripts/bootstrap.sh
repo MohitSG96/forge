@@ -15,6 +15,7 @@
 #   FORGE_REVISION   branch/tag/SHA Argo CD tracks       default: main
 #   FORGE_WAIT       seconds to wait for healthy apps    default: 1200 (0 = don't wait)
 #   FORGE_GITHUB_ORG org the GitHub App discovers       default: dev-forge-tiger (ADR 0005)
+#   FORGE_GHCR_PULL_TOKEN_FILE  GHCR token (read:packages) default: ~/.local/share/forge/ghcr-pull-token (ADR 0011)
 set -euo pipefail
 
 CONTEXT=${1:-kind-forge}
@@ -102,7 +103,8 @@ else
 fi
 
 log "Namespaces and secrets"
-for ns in argocd cert-manager monitoring keycloak portal; do ensure_ns "$ns"; done
+# kyverno is created here, before Argo CD installs Kyverno, because it holds ghcr-pull (below).
+for ns in argocd cert-manager monitoring keycloak portal kyverno; do ensure_ns "$ns"; done
 # The CA secret is re-applied every run so a rotated CA on disk reaches the cluster.
 k -n cert-manager create secret tls forge-local-ca \
   --cert="$CA_DIR/ca.crt" --key="$CA_DIR/ca.key" --dry-run=client -o yaml | k apply -f - >/dev/null
@@ -156,6 +158,37 @@ if [[ -n $gh_creds ]]; then
   fi
 else
   echo "  no GitHub App credentials found: catalog discovery stays off (see infra/bootstrap/README.md)"
+fi
+
+# GHCR pull credentials (ADR 0011): a classic PAT with only read:packages, mode 600, outside
+# the repo. It becomes kyverno/ghcr-pull, which Kyverno copies into every *-dev / *-prod
+# namespace and uses to read signatures. The token never reaches argv or output: Python reads
+# the file and writes the Secret manifest straight to kubectl's stdin.
+# The Secret must exist even without a token (Kyverno's generate and verify policies read it),
+# so it is then created once with no credentials; anonymous pulls work for public images.
+ghcr_token_file=${FORGE_GHCR_PULL_TOKEN_FILE:-${XDG_DATA_HOME:-$HOME/.local/share}/forge/ghcr-pull-token}
+ghcr_apply() { k apply --server-side --field-manager=forge-bootstrap --force-conflicts -f - >/dev/null; }
+if [[ -f $ghcr_token_file ]]; then
+  python3 -I - "$ghcr_token_file" "$FORGE_GITHUB_ORG" <<'PY' | ghcr_apply
+import base64, json, sys
+path, user = sys.argv[1], sys.argv[2]
+with open(path) as f:
+    token = f.read().strip()
+if not token or any(c.isspace() for c in token):
+    sys.exit(f"  {path} must hold exactly one token (a classic PAT with read:packages)")
+b64 = lambda s: base64.b64encode(s.encode()).decode()
+config = {"auths": {"ghcr.io": {"username": user, "password": token, "auth": b64(f"{user}:{token}")}}}
+json.dump({"apiVersion": "v1", "kind": "Secret", "type": "kubernetes.io/dockerconfigjson",
+           "metadata": {"name": "ghcr-pull", "namespace": "kyverno"},
+           "data": {".dockerconfigjson": b64(json.dumps(config))}}, sys.stdout)
+PY
+  echo "  secret kyverno/ghcr-pull applied from $ghcr_token_file"
+elif k -n kyverno get secret ghcr-pull >/dev/null 2>&1; then
+  echo "  no GHCR pull token at $ghcr_token_file: keeping the existing kyverno/ghcr-pull (no token = service images must be public)"
+else
+  # data = base64('{"auths":{}}')
+  printf '%s' '{"apiVersion":"v1","kind":"Secret","type":"kubernetes.io/dockerconfigjson","metadata":{"name":"ghcr-pull","namespace":"kyverno"},"data":{".dockerconfigjson":"eyJhdXRocyI6e319"}}' | ghcr_apply
+  echo "  no GHCR pull token at $ghcr_token_file: service images must be public (see infra/bootstrap/README.md)"
 fi
 
 # Pods that call Keycloak over HTTPS trust the local CA through this ConfigMap.

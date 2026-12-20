@@ -1,0 +1,47 @@
+# Wave 1: Argo Rollouts (ADR 0012). Service charts render a Rollout (canary by replica count,
+# no traffic router) whose analysis step uses the ClusterAnalysisTemplate forge-http-health
+# from infra/platform/rollouts (wave 2, 23-rollout-analysis.yaml). Argo CD has built-in health
+# checks for Rollout and AnalysisRun, so a failed canary shows the service app Degraded.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+{{ include "forge.meta" (list "argo-rollouts" "1") }}
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argo-rollouts
+  source:
+    repoURL: https://argoproj.github.io/argo-helm
+    chart: argo-rollouts
+    targetRevision: {{ .Values.versions.argoRollouts }}
+    helm:
+      valuesObject:
+        controller:
+          replicas: 1
+          resources:
+            requests: { cpu: 25m, memory: 64Mi }
+            limits: { memory: 256Mi }
+          metrics:
+            enabled: true
+            serviceMonitor:
+              enabled: true
+        # The dashboard is a second Deployment with no authentication; the Argo CD UI already
+        # shows Rollouts. Off.
+        dashboard:
+          enabled: false
+        # Canaries split by replica count, so no traffic-router RBAC is needed. Traefik stays
+        # enabled for weighted routing later (ADR 0012, consequences).
+        providerRBAC:
+          enabled: true
+          providers:
+            istio: false
+            smi: false
+            ambassador: false
+            awsLoadBalancerController: false
+            awsAppMesh: false
+            traefik: true
+            apisix: false
+            contour: false
+            glooPlatform: false
+            gatewayAPI: false
+  {{- include "forge.syncPolicy" . | nindent 2 }}

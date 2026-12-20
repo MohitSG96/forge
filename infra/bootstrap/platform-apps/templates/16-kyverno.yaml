@@ -1,0 +1,82 @@
+# Wave 1: Kyverno (ADR 0011). Verifies Cosign signatures of service images and copies the
+# ghcr-pull Secret into every *-dev / *-prod namespace. The policies themselves live in
+# infra/platform/kyverno (wave 2, 22-kyverno-policies.yaml).
+#
+# Kyverno 1.20 no longer executes the legacy kyverno.io kinds (ClusterPolicy, Policy): Forge
+# uses only the policies.kyverno.io CEL kinds (ImageValidatingPolicy, GeneratingPolicy).
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+{{ include "forge.meta" (list "kyverno" "1") }}
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kyverno # created early by scripts/bootstrap.sh (it holds the ghcr-pull Secret)
+  source:
+    repoURL: https://kyverno.github.io/kyverno/
+    chart: kyverno
+    targetRevision: {{ .Values.versions.kyverno }}
+    helm:
+      valuesObject:
+        config:
+          # No helm.sh/resource-policy: keep on the ConfigMap: Argo CD owns it (Kyverno's
+          # Argo CD platform notes).
+          preserve: false
+        upgrade:
+          legacyPolicyCheck:
+            # Helm pre-install/pre-upgrade Job that refuses to install while legacy kyverno.io
+            # policies exist. Argo CD would run it as a PreSync hook on every sync; Forge has
+            # no legacy policies, so it is skipped.
+            enabled: false
+        # Laptop footprint: one replica per controller, small requests.
+        admissionController:
+          replicas: 1
+          initContainer:
+            resources:
+              requests: { cpu: 10m, memory: 32Mi }
+              limits: { memory: 128Mi }
+          container:
+            resources:
+              requests: { cpu: 50m, memory: 128Mi }
+              limits: { memory: 384Mi }
+          serviceMonitor:
+            enabled: true
+        backgroundController:
+          replicas: 1
+          resources:
+            requests: { cpu: 20m, memory: 64Mi }
+            limits: { memory: 192Mi }
+          serviceMonitor:
+            enabled: true
+          rbac:
+            clusterRole:
+              # The ghcr-pull GeneratingPolicy reads the source Secret in namespace kyverno
+              # and creates/updates/deletes its copies in *-dev and *-prod namespaces. The
+              # chart only grants the background controller Secret access inside its own
+              # namespace, so this aggregated ClusterRole adds the cluster-wide verbs.
+              extraResources:
+                - apiGroups: [""]
+                  resources: [secrets]
+                  verbs: [get, list, watch, create, update, patch, delete]
+        cleanupController:
+          replicas: 1
+          resources:
+            requests: { cpu: 10m, memory: 32Mi }
+            limits: { memory: 128Mi }
+          serviceMonitor:
+            enabled: true
+        reportsController:
+          replicas: 1
+          resources:
+            requests: { cpu: 20m, memory: 64Mi }
+            limits: { memory: 192Mi }
+          serviceMonitor:
+            enabled: true
+  # The controller-manager fills in the rules of aggregated ClusterRoles; they are not in the
+  # chart, so they must not count as drift.
+  ignoreDifferences:
+    - group: rbac.authorization.k8s.io
+      kind: ClusterRole
+      jqPathExpressions:
+        - select(.aggregationRule != null) | .rules
+  {{- include "forge.syncPolicy" . | nindent 2 }}

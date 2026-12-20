@@ -4,6 +4,7 @@
 #   - render platform-apps, then render every upstream chart it references with the exact
 #     values Argo CD will pass (catches schema errors such as unknown Traefik keys)
 #   - kubeconform on everything (CRD-backed kinds without a schema are skipped)
+#   - kubeconform on in-repo CRD-backed manifests against schemas made from the pinned charts' CRDs
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -51,5 +52,61 @@ while IFS=$'\t' read -r name ns repo chart version values; do
     > "$OUT/$name.rendered.yaml"
   "${KUBECONFORM[@]}" "$OUT/$name.rendered.yaml" | sed 's/^/    /'
 done < "$OUT/charts.tsv"
+
+# Platform manifests for CRD-backed kinds (Kyverno policies, Argo Rollouts analysis, trust-manager
+# Bundle) are checked against JSON schemas made from the CRDs of the pinned charts above, so they
+# are validated against the exact API version Argo CD installs instead of being skipped.
+echo "==> in-repo manifests against the pinned charts' CRDs"
+python3 -I - "$OUT/schemas" "$OUT"/*.rendered.yaml <<'EOF'
+import json, os, sys, yaml
+out = sys.argv[1]
+
+def strict(s):
+    """openapi2jsonschema --strict: closed objects, int-or-string and nullable as JSON Schema."""
+    if not isinstance(s, dict):
+        return s
+    s = dict(s)
+    if "properties" in s:
+        s["properties"] = {k: strict(v) for k, v in s["properties"].items()}
+    for key in ("items", "additionalProperties", "not"):
+        if isinstance(s.get(key), dict):
+            s[key] = strict(s[key])
+    for key in ("allOf", "anyOf", "oneOf"):
+        if key in s:
+            s[key] = [strict(x) for x in s[key]]
+    if s.pop("x-kubernetes-int-or-string", False):
+        s.pop("type", None)
+        s["anyOf"] = [{"type": "integer"}, {"type": "string"}]
+    if s.pop("nullable", False) and isinstance(s.get("type"), str):
+        s["type"] = [s["type"], "null"]
+    if ("properties" in s and "additionalProperties" not in s
+            and not s.get("x-kubernetes-preserve-unknown-fields")):
+        s["additionalProperties"] = False
+    return s
+
+# Some CRDs have a key "=", which PyYAML reads as the YAML 1.1 "value" tag.
+yaml.SafeLoader.add_constructor("tag:yaml.org,2002:value", yaml.SafeLoader.construct_yaml_str)
+
+count = 0
+for path in sys.argv[2:]:
+    for doc in yaml.safe_load_all(open(path)):
+        if not doc or doc.get("kind") != "CustomResourceDefinition":
+            continue
+        spec = doc["spec"]
+        for v in spec["versions"]:
+            schema = v.get("schema", {}).get("openAPIV3Schema")
+            if not schema:
+                continue
+            d = os.path.join(out, spec["group"])
+            os.makedirs(d, exist_ok=True)
+            with open(os.path.join(d, f"{spec['names']['kind'].lower()}_{v['name']}.json"), "w") as f:
+                json.dump(strict(schema), f)
+            count += 1
+print(f"  {count} CRD schemas from the rendered charts")
+EOF
+# No -ignore-missing-schemas here: every kind in these folders must have a schema.
+kubeconform -strict -summary -schema-location default \
+  -schema-location "$OUT/schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
+  "$ROOT/infra/platform/kyverno" "$ROOT/infra/platform/rollouts" "$ROOT/infra/platform/trust" | sed 's/^/    /'
 
 echo "OK"

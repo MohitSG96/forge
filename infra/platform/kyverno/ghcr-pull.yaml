@@ -1,0 +1,43 @@
+# Copies the GHCR pull Secret kyverno/ghcr-pull (scripts/bootstrap.sh) into every *-dev and
+# *-prod namespace (ADR 0011). Service charts set imagePullSecrets: [{name: ghcr-pull}].
+#
+# synchronize: a new token in the source reaches every copy, and a deleted or edited copy is
+# put back. generateExisting: namespaces that existed before this policy get a copy too.
+# The background controller's Secret permissions come from the kyverno Application
+# (backgroundController.rbac.clusterRole.extraResources).
+#
+# The copies carry no Argo CD tracking metadata (the source has none), so service
+# Applications neither prune them nor report them OutOfSync.
+apiVersion: policies.kyverno.io/v1
+kind: GeneratingPolicy
+metadata:
+  name: forge-ghcr-pull
+  annotations:
+    policies.kyverno.io/title: GHCR pull secret for service namespaces
+spec:
+  evaluation:
+    admission:
+      enabled: true
+    generateExisting:
+      enabled: true
+    synchronize:
+      enabled: true
+    orphanDownstreamOnPolicyDelete:
+      enabled: false
+    skipBackgroundRequests: true
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [namespaces]
+  matchConditions:
+    - name: service-namespace
+      expression: object.metadata.name.endsWith('-dev') || object.metadata.name.endsWith('-prod')
+  variables:
+    - name: nsName
+      expression: object.metadata.name
+    - name: source
+      expression: resource.get("v1", "secrets", "kyverno", "ghcr-pull")
+  generate:
+    - expression: generator.apply(variables.nsName, [variables.source])
