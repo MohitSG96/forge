@@ -12,3 +12,4 @@ New ADR: `/new-adr` skill, or copy [0000-template.md](0000-template.md).
 | [0006](0006-express-golden-path.md) | Express.js golden path alongside NestJS | Accepted |
 | [0007](0007-service-delivery-gitops-repo.md) | Service delivery through a GitOps repo in the GitHub org | Accepted |
 | [0008](0008-scaffolder-actions-credentials.md) | Forge scaffolder actions and their credentials | Accepted |
+| [0009](0009-react-vite-and-nextjs-frontend-templates.md) | React (Vite) and Next.js frontend templates instead of a micro-frontend | Accepted |

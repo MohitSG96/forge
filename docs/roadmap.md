@@ -46,9 +46,9 @@ Done when the Keycloak client, Grafana dashboard and GitOps PR are created autom
 - [x] Unit tests + dry-run for all three (37 tests, msw; template dry-runs)
 
 ## Week 5: More templates + supply chain
-Done when FastAPI, React MFE and library templates exist and Trivy, Cosign and SBOM run in the reusable workflow.
+Done when FastAPI, React (Vite) and library templates exist and Trivy, Cosign and SBOM run in the reusable workflow.
 - [ ] `fastapi-service`
-- [ ] `react-mfe` (+ host shell registration)
+- [ ] `react-app` (React + Vite single-page app; [ADR 0009](adr/0009-react-vite-and-nextjs-frontend-templates.md))
 - [ ] `ts-library` + private npm registry
 - [ ] Trivy gate, Cosign keyless signing, Syft SBOM
 - [ ] Promotion PR to prod + automatic rollback
@@ -61,6 +61,7 @@ Done when Terraform brings up EKS, and the README, architecture docs, demo video
 - [ ] 3-minute demo video ([script](demo-script.md))
 
 ## Stretch
+- [ ] `nextjs-app`: Next.js with server rendering (paused 2026-12-20; [ADR 0009](adr/0009-react-vite-and-nextjs-frontend-templates.md))
 - [ ] Scorecards plugin
-- [ ] Per-MFE PR preview environments, torn down on merge
+- [ ] Per-frontend PR preview environments, torn down on merge
 - [ ] Cost per service (OpenCost)
