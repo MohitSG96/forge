@@ -24,32 +24,33 @@ Done when `make up` creates a kind cluster with Argo CD, Traefik (ADR 0003), Key
 
 ## Week 2: Backstage running with SSO
 Done when the portal is deployed by Argo CD, login goes through Keycloak and GitHub discovery fills the catalog.
-- [ ] `portal/` created with `@backstage/create-app` (new backend system)
-- [ ] Keycloak OIDC sign-in + resolver (portal, Argo CD, Grafana)
-- [ ] GitHub App integration and catalog discovery
-- [ ] Portal image built and deployed by Argo CD with PostgreSQL 16
-- [ ] TechDocs rendering
+- [x] `portal/` created with `@backstage/create-app` (Backstage 1.58, new frontend + backend systems)
+- [x] Keycloak OIDC sign-in + resolver (portal, Argo CD, Grafana; group `platform` = admin)
+- [x] GitHub App integration and catalog discovery (App `backstage-forge` in org `dev-forge-tiger`, ADR 0005)
+- [x] Portal image built and deployed by Argo CD with PostgreSQL 16 (16.16, schema per plugin)
+- [x] TechDocs rendering (the Forge docs, from this repo)
 
-## Week 3: First golden path (NestJS)
-Done when the template creates a repo with Dockerfile, Helm chart, CI and catalog-info, and the service runs in the cluster.
-- [ ] Service contract confirmed
-- [ ] `templates/nestjs-service` template + skeleton
-- [ ] `reusable-service-ci.yml` v1 (lint, test, build, push, tag bump)
-- [ ] Generated service live through Argo CD
+## Week 3: First golden paths (NestJS, Express)
+Done when each template creates a repo with Dockerfile, Helm chart, CI and catalog-info, and the service runs in the cluster.
+- [x] Service contract confirmed (Helm values and GitOps entry added; ADR 0007)
+- [x] `templates/nestjs-service` template + skeleton (`orders-api` created from the portal)
+- [x] `templates/express-service` template + skeleton (ADR 0006; `product` created from the portal)
+- [x] `reusable-service-ci.yml` v1 (lint, test, build, push, tag bump; tag `ci-v1.1`)
+- [x] Generated services (one per template) live through Argo CD (`orders-api`, `product`; see metrics.md)
 
 ## Week 4: Custom scaffolder actions
 Done when the Keycloak client, Grafana dashboard and GitOps PR are created automatically by the template.
-- [ ] `forge:keycloak:create-client`
-- [ ] `forge:grafana:create-dashboard` + RED dashboard template
-- [ ] `forge:gitops:add-app`
-- [ ] Unit tests + dry-run for all three
+- [x] `forge:keycloak:create-client` (live-checked: `scripts/check-forge-actions.sh`)
+- [x] `forge:grafana:create-dashboard` + RED dashboard template (live-checked)
+- [x] `forge:gitops:add-app` (opened forge-gitops PRs for both services)
+- [x] Unit tests + dry-run for all three (37 tests, msw; template dry-runs)
 
 ## Week 5: More templates + supply chain
-Done when FastAPI, React MFE and library templates exist and Trivy, Cosign and SBOM run in the reusable workflow.
-- [ ] `fastapi-service`
-- [ ] `react-mfe` (+ host shell registration)
-- [ ] `ts-library` + private npm registry
-- [ ] Trivy gate, Cosign keyless signing, Syft SBOM
+Done when FastAPI, React (Vite) and library templates exist and Trivy, Cosign and SBOM run in the reusable workflow.
+- [x] `fastapi-service` (`inventory-api` created from the portal, live through Argo CD)
+- [x] `react-app` (React + Vite single-page app; [ADR 0009](adr/0009-react-vite-and-nextjs-frontend-templates.md); `web` live)
+- [x] `ts-library` + private npm registry (GitHub Packages, [ADR 0010](adr/0010-library-registry-github-packages.md); `@dev-forge-tiger/forge-utils@1.0.0`)
+- [x] Trivy gate, Cosign keyless signing, Syft SBOM (`ci-v2`; Kyverno rejects unsigned images in prod, verified live)
 - [ ] Promotion PR to prod + automatic rollback
 
 ## Week 6: Cloud mode + polish
@@ -60,6 +61,7 @@ Done when Terraform brings up EKS, and the README, architecture docs, demo video
 - [ ] 3-minute demo video ([script](demo-script.md))
 
 ## Stretch
+- [ ] `nextjs-app`: Next.js with server rendering (paused 2026-12-20; [ADR 0009](adr/0009-react-vite-and-nextjs-frontend-templates.md))
 - [ ] Scorecards plugin
-- [ ] Per-MFE PR preview environments, torn down on merge
+- [ ] Per-frontend PR preview environments, torn down on merge
 - [ ] Cost per service (OpenCost)

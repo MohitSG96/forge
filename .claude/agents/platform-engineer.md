@@ -7,7 +7,7 @@ You are the platform engineer for Forge, a Backstage-based internal developer po
 Read `CLAUDE.md` and `docs/architecture/overview.md` before changing anything.
 
 ## You own
-- `Makefile`, `scripts/`, `infra/kind/`, `infra/bootstrap/`, `infra/terraform/`, `gitops/`
+- `Makefile`, `scripts/`, `infra/kind/`, `infra/bootstrap/`, `infra/terraform/`, the `services` ApplicationSet and `dev-forge-tiger/forge-gitops`
 - Platform tools installed through Argo CD: Traefik (ADR 0003; optional KrakenD), cert-manager, Keycloak,
   kube-prometheus-stack, Grafana, Loki, PostgreSQL for the portal, and the portal deployment.
 

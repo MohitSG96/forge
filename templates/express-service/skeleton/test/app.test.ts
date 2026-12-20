@@ -1,0 +1,117 @@
+import request from 'supertest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import { roles } from '../src/service.js';
+import { createTestApp } from './support/app.js';
+import { audience, issuerUrl } from './support/tokens.js';
+
+let ctx: Awaited<ReturnType<typeof createTestApp>>;
+
+beforeAll(async () => {
+  ctx = await createTestApp();
+});
+
+const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
+
+describe('probes', () => {
+  it('GET /healthz is 200', async () => {
+    await request(ctx.server).get('/healthz').expect(200, { status: 'ok' });
+  });
+
+  it('GET /readyz is 200 when the database answers and 503 when it does not', async () => {
+    await request(ctx.server).get('/readyz').expect(200, { status: 'ok' });
+    ctx.db.healthy = false;
+    try {
+      await request(ctx.server).get('/readyz').expect(503, { status: 'unavailable' });
+    } finally {
+      ctx.db.healthy = true;
+    }
+  });
+});
+
+describe('metrics and docs', () => {
+  it('GET /metrics exposes RED metrics labelled with the route template', async () => {
+    const token = await ctx.issuer.sign([roles.read]);
+    await request(ctx.server).get('/items/123e4567-e89b-12d3-a456-426614174000').set(bearer(token));
+    await request(ctx.server).get('/no/such/path').expect(404);
+
+    const res = await request(ctx.server).get('/metrics').expect(200);
+    expect(res.headers['content-type']).toContain('text/plain');
+    expect(res.text).toContain(
+      'http_requests_total{method="GET",route="/items/:id",status="404"}',
+    );
+    expect(res.text).toContain('http_requests_total{method="GET",route="unmatched",status="404"}');
+    expect(res.text).toMatch(/http_request_duration_seconds_bucket\{le="0.005",method="GET"/);
+    expect(res.text).toMatch(/http_request_duration_seconds_bucket\{le="10",/);
+  });
+
+  it('serves the OpenAPI document and UI without a token', async () => {
+    const spec = await request(ctx.server).get('/openapi.json').expect(200);
+    expect(spec.body).toHaveProperty('paths./items');
+    // Swagger UI may redirect /docs to /docs/ so its relative asset URLs resolve.
+    await request(ctx.server).get('/docs').redirects(1).expect(200).expect('content-type', /html/);
+  });
+});
+
+describe('auth', () => {
+  it('rejects /items without a token', async () => {
+    await request(ctx.server).get('/items').expect(401);
+  });
+
+  it('rejects a token from another issuer', async () => {
+    const token = await ctx.issuer.sign([roles.read], { iss: 'https://evil.test/realms/forge' });
+    await request(ctx.server).get('/items').set(bearer(token)).expect(401);
+  });
+
+  it('rejects a token for another client', async () => {
+    const token = await ctx.issuer.sign([roles.read], { azp: 'other-client' });
+    await request(ctx.server).get('/items').set(bearer(token)).expect(401);
+  });
+
+  it('rejects an expired token', async () => {
+    const token = await ctx.issuer.sign([roles.read], { exp: Math.floor(Date.now() / 1000) - 60 });
+    await request(ctx.server).get('/items').set(bearer(token)).expect(401);
+  });
+
+  it('forbids writes with only the read role', async () => {
+    const token = await ctx.issuer.sign([roles.read]);
+    await request(ctx.server).post('/items').set(bearer(token)).send({ name: 'x' }).expect(403);
+  });
+
+  it(`accepts a token whose aud is ${audience} and issuer is ${issuerUrl}`, async () => {
+    const token = await ctx.issuer.sign([roles.read], { aud: audience, azp: 'some-frontend' });
+    await request(ctx.server).get('/items').set(bearer(token)).expect(200);
+  });
+});
+
+describe('items', () => {
+  it('creates, reads, updates and deletes an item', async () => {
+    const token = await ctx.issuer.sign([roles.read, roles.write]);
+
+    const created = await request(ctx.server)
+      .post('/items')
+      .set(bearer(token))
+      .send({ name: '  first  ' })
+      .expect(201);
+    expect(created.body).toMatchObject({ name: 'first' });
+    const id = (created.body as { id: string }).id;
+
+    await request(ctx.server).get(`/items/${id}`).set(bearer(token)).expect(200);
+    const list = await request(ctx.server).get('/items').set(bearer(token)).expect(200);
+    expect(list.body).toHaveLength(1);
+
+    await request(ctx.server)
+      .put(`/items/${id}`)
+      .set(bearer(token))
+      .send({ name: 'renamed' })
+      .expect(200)
+      .expect((res) => expect(res.body).toMatchObject({ id, name: 'renamed' }));
+
+    await request(ctx.server).delete(`/items/${id}`).set(bearer(token)).expect(204);
+    await request(ctx.server).delete(`/items/${id}`).set(bearer(token)).expect(404);
+  });
+
+  it('validates the request body', async () => {
+    const token = await ctx.issuer.sign([roles.write]);
+    await request(ctx.server).post('/items').set(bearer(token)).send({ name: '' }).expect(400);
+  });
+});

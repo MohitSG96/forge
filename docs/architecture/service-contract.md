@@ -1,11 +1,17 @@
 # Service contract
 
-**Status:** Draft. Proposed defaults, to be confirmed while building the first golden path
-(week 3). Changes after that need an ADR and must be applied to every template.
+**Status:** Confirmed in week 3; week 5 adds canary releases, the GHCR pull secret, signed images
+and prod ([ADR 0011](../adr/0011-supply-chain-signing-and-admission.md),
+[ADR 0012](../adr/0012-promotion-and-canary-rollouts.md)). Changes need an ADR and must be
+applied to every template.
 
 This is what the platform (Helm chart, Prometheus, Grafana dashboard, Keycloak, Argo CD,
-Backstage) assumes about every scaffolded service. `nestjs-service` and `fastapi-service`
-must behave identically from the outside; `react-mfe` follows the HTTP, chart and catalog parts.
+Backstage) assumes about every scaffolded service. `nestjs-service`, `express-service` and
+`fastapi-service` must behave identically from the outside. The frontend templates
+([ADR 0009](../adr/0009-react-vite-and-nextjs-frontend-templates.md)) follow part of it: `nextjs-app` follows the runtime, Kubernetes, chart
+and catalog parts (no database or OpenAPI by default); `react-app` serves static files, so it
+follows the port and probes, Kubernetes, chart and catalog parts. Both use catalog
+`spec.type: website` and provide no API.
 
 ## Runtime
 | Item | Value |
@@ -36,12 +42,85 @@ must behave identically from the outside; `react-mfe` follows the HTTP, chart an
 Kubernetes Secret), plus service-specific vars documented in the service README.
 
 ## Kubernetes
-- Namespace: `<team>-<env>` (preview: `pr-<number>`)
+- Namespace: `<team>-<env>` with `<env>` `dev` or `prod`, where `<team>` is the owning group's
+  name (preview: `pr-<number>`)
+- Workload: an Argo Rollouts `Rollout` (`argoproj.io/v1alpha1`), not a Deployment; same pod
+  template. Canary strategy without a traffic router (the Service balances over stable and canary
+  pods, so the weight is a share of replicas): `setWeight` -> optional `pause` -> analysis with the
+  platform `ClusterAnalysisTemplate` `forge-http-health` -> 100 %. The chart passes the args
+  `service-name` (the chart name), `namespace` (the Rollout's namespace) and `canary-hash`
+  (`podTemplateHashValue: Latest`, so only canary pods are judged). A failed analysis aborts the
+  rollout and scales the stable version back up. The first release skips the steps
+- Images: `imagePullSecrets: [{name: ghcr-pull}]` (Secret copied into every `*-dev` and `*-prod`
+  namespace by Kyverno), so GHCR images may stay private. In `*-prod` Kyverno admits only images
+  signed by the platform CI (ADR 0011); `*-dev` audits
 - Labels: `app.kubernetes.io/name`, `app.kubernetes.io/part-of: <system>`,
   `app.kubernetes.io/version`, `backstage.io/kubernetes-id: <name>`
-- Ingress: class `traefik`, host `<name>.<env>.forge.localtest.me` locally ([ADR 0002](../adr/0002-local-ingress-domain.md)), TLS via cert-manager; no controller-specific annotations except Traefik's
-- Resources: requests and limits always set; HPA on CPU (min 1, max 3 by default)
+- Ingress: class `traefik`, host `<name>.<env>.forge.localtest.me` locally (`<name>.dev.<domain>`,
+  `<name>.prod.<domain>`) ([ADR 0002](../adr/0002-local-ingress-domain.md)), TLS via cert-manager; no controller-specific annotations except Traefik's
+- Resources: requests and limits always set; HPA on CPU (min 1, max 3 by default), targeting the
+  `Rollout`
 - ServiceMonitor selects the Service by `app.kubernetes.io/name`, port name `http`
+- Trust: the chart mounts the ConfigMap `forge-ca` (key `ca.crt`, distributed to every
+  namespace by trust-manager, optional) and points the runtime at it (Node:
+  `NODE_EXTRA_CA_CERTS`; Python: `SSL_CERT_FILE`), so JWKS calls to Keycloak work with the local CA.
+  `SSL_CERT_FILE` replaces Python's default trust store and the ConfigMap holds only the local CA,
+  so the Python template adds that file to the public CAs (certifi) in its own SSL context and
+  skips it when the ConfigMap is absent
+
+## Helm chart values (the interface GitOps and CI write to)
+Every service chart lives at `charts/<name>/` and accepts at least:
+```yaml
+image:
+  repository: ghcr.io/<org>/<name>
+  tag: <git sha>            # CI bumps this in the GitOps repo
+ingress:
+  host: <name>.<env>.forge.localtest.me
+oidc:
+  issuerUrl: https://keycloak.forge.localtest.me/realms/forge
+  audience: <name>          # Keycloak client ID
+database:
+  enabled: true             # CloudNativePG Cluster <name>-db; DATABASE_URL from Secret <name>-db-app, key uri
+resources: {}               # requests and limits; chart defaults are set
+autoscaling: { minReplicas: 1, maxReplicas: 3, targetCPUUtilizationPercentage: 70 }
+imagePullSecrets: [{ name: ghcr-pull }]   # [] for public images only
+rollout:
+  canaryWeight: 50          # % of replicas on the new version during the canary step (1..100)
+  pause: 30s                # wait before the analysis; "" = none. Prod: 5m (written on first promotion)
+  analysis:
+    enabled: true
+    template: forge-http-health   # ClusterAnalysisTemplate
+    args: {}                # other template args as strings: interval, count, failure-limit,
+                            # rate-window, max-error-ratio, max-p95-seconds
+```
+Dev keeps the template defaults (3 measurements 30 s apart, about 2 minutes per release). Prod
+lengthens the release in `prod/<name>/values.yaml`, e.g.
+`rollout: { pause: 5m, analysis: { args: { interval: 1m, count: "10" } } }`. Keep `pause` at least
+the template's `rate-window` (2m) in prod so the first measurement sees canary traffic.
+
+## GitOps entry ([ADR 0007](../adr/0007-service-delivery-gitops-repo.md))
+In `dev-forge-tiger/forge-gitops`, one folder per service and environment:
+```
+<env>/<name>/config.yaml   # name, team, repoURL, chartPath, targetRevision
+<env>/<name>/values.yaml   # Helm values above; CI updates image.tag
+```
+`dev/` is written by the scaffolder and by CI on every build of `main`. `prod/` is written only by
+the promotion pull request (`reusable-promote.yml`, branch `promote-<name>-prod`); the first one
+creates the folder from the dev entry with host `<name>.prod.<domain>` and `rollout.pause: 5m`,
+later ones change `image.tag` only.
+
+## CI callers ([ADR 0011](../adr/0011-supply-chain-signing-and-admission.md), [ADR 0012](../adr/0012-promotion-and-canary-rollouts.md))
+Every service repo has two thin callers of this repo's reusable workflows at tag `ci-v2`:
+- `.github/workflows/ci.yml` -> `reusable-service-ci.yml` with `service-name`, `language`
+  (`node` | `python`), `gitops-repo`; grants `permissions: { contents: read, packages: write,
+  id-token: write }` (`id-token` for the Cosign keyless signature). Images must pass the Trivy
+  gate: no CRITICAL vulnerability that has a fix.
+- `.github/workflows/promote.yml` (`workflow_dispatch`, optional input `tag`) ->
+  `reusable-promote.yml` with `service-name`, `tag`, `gitops-repo`, `domain`; grants
+  `permissions: { contents: read, packages: read }`.
+Both pass the org secrets `FORGE_APP_CLIENT_ID` and `FORGE_APP_PRIVATE_KEY`.
+An ApplicationSet turns each folder into the Argo CD Application `<name>-<env>` in
+namespace `<team>-<env>`, project `services`.
 
 ## Catalog (`catalog-info.yaml`)
 ```yaml
@@ -50,7 +129,7 @@ metadata:
     github.com/project-slug: <owner>/<name>
     backstage.io/techdocs-ref: dir:.
     backstage.io/kubernetes-id: <name>
-    argocd/app-name: <name>-dev
+    argocd/app-name: <name>-dev           # the prod app is <name>-prod
     grafana/dashboard-selector: "tags @> '<name>'"
 spec:
   type: service

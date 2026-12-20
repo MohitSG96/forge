@@ -1,0 +1,27 @@
+site_name: Forge
+site_description: Internal developer portal with golden-path templates
+docs_dir: docs
+plugins:
+  - techdocs-core
+nav:
+  - Home: index.md
+  - Architecture:
+      - Overview: architecture/overview.md
+      - Service contract: architecture/service-contract.md
+  - Roadmap: roadmap.md
+  - Decisions:
+      - Index: adr/README.md
+      - 0001 Platform stack: adr/0001-platform-stack-and-monorepo.md
+      - 0002 Local domain: adr/0002-local-ingress-domain.md
+      - 0003 Traefik: adr/0003-traefik-instead-of-ingress-nginx.md
+      - 0004 Local platform components: adr/0004-local-platform-components.md
+      - 0005 Portal and SSO: adr/0005-portal-deployment-and-sso.md
+      - 0006 Express golden path: adr/0006-express-golden-path.md
+      - 0007 Service delivery: adr/0007-service-delivery-gitops-repo.md
+      - 0008 Scaffolder actions: adr/0008-scaffolder-actions-credentials.md
+      - 0009 Frontend templates: adr/0009-react-vite-and-nextjs-frontend-templates.md
+      - 0010 Library registry: adr/0010-library-registry-github-packages.md
+      - 0011 Supply chain: adr/0011-supply-chain-signing-and-admission.md
+      - 0012 Promotion and canaries: adr/0012-promotion-and-canary-rollouts.md
+  - Demo script: demo-script.md
+  - Metrics: metrics.md

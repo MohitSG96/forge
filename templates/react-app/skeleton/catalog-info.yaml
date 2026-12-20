@@ -1,0 +1,22 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: ${{ values.name }}
+  description: ${{ values.description | dump }}
+  annotations:
+    github.com/project-slug: ${{ values.repoOwner }}/${{ values.repoName }}
+    backstage.io/techdocs-ref: dir:.
+    backstage.io/kubernetes-id: ${{ values.name }}
+    argocd/app-name: ${{ values.name }}-dev
+  tags: [react, vite, typescript]
+  links:
+    - url: https://${{ values.name }}.dev.${{ values.domain }}
+      title: App (dev)
+spec:
+  type: website
+  lifecycle: experimental
+  owner: group:${{ values.team }}
+  system: ${{ values.system }}
+{%- if values.apiName %}
+  consumesApis: [${{ values.apiName }}-api]
+{%- endif %}

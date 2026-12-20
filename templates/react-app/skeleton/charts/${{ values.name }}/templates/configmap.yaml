@@ -1,0 +1,11 @@
+# Served by nginx as /config.json (mounted at /etc/app). The Rollout's checksum annotation
+# makes a config change roll out like a new image.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "service.name" . }}-config
+  labels:
+    {{- include "service.labels" . | nindent 4 }}
+data:
+  config.json: |
+    {{- include "app.configJson" . | nindent 4 }}

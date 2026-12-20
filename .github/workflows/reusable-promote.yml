@@ -1,0 +1,286 @@
+# Promotes a service's dev image to prod by pull request (ADR 0012). Called from the service repo's
+# promote.yml (workflow_dispatch); ships with the service pipeline under the same tags:
+#   uses: MohitSG96/forge/.github/workflows/reusable-promote.yml@ci-v2.1
+# Callers grant  permissions: { contents: read, packages: read }
+#
+# 1. Tag: the `tag` input, or image.tag in dev/<service>/values.yaml of the GitOps repo.
+# 2. cosign verify: the image must carry a keyless signature from reusable-service-ci.yml at a
+#    ci-v* tag (ADR 0011), made by a run of the calling repository.
+# 3. prod/<service>/: the first promotion creates config.yaml and values.yaml from the dev entry
+#    (ingress host <service>.prod.<domain>, prod rollout settings from PROD_DEFAULTS below, then the
+#    `prod-values` input); later promotions change image.tag only. Every promotion also pins
+#    config.yaml targetRevision to the same commit SHA, so prod's chart and image move together
+#    and only through this pull request (ADR 0012).
+# 4. Opens or updates the pull request from branch promote-<service>-prod. Merging it is the
+#    production release; an open PR is updated in place, so edits made on it are kept.
+#
+# Org secrets FORGE_APP_CLIENT_ID / FORGE_APP_PRIVATE_KEY: the forge-ci GitHub App, which needs
+# Contents: write and Pull requests: write on the GitOps repo.
+name: reusable-promote
+
+on:
+  workflow_call:
+    inputs:
+      service-name:
+        description: Service name; also the image name and the GitOps folder name
+        required: true
+        type: string
+      tag:
+        description: Image tag to promote; empty = the tag currently in dev
+        required: false
+        type: string
+        default: ""
+      gitops-repo:
+        description: owner/repo of the GitOps repository
+        required: false
+        type: string
+        default: dev-forge-tiger/forge-gitops
+      domain:
+        description: Base domain; the prod ingress host is <service>.prod.<domain>
+        required: false
+        type: string
+        default: forge.localtest.me
+      prod-values:
+        description: YAML merged over the prod values on the first promotion only (after PROD_DEFAULTS)
+        required: false
+        type: string
+        default: ""
+    secrets:
+      FORGE_APP_CLIENT_ID:
+        description: Client ID of the GitHub App that may write to the GitOps repo
+        required: true
+      FORGE_APP_PRIVATE_KEY:
+        description: Private key of that GitHub App
+        required: true
+    outputs:
+      pull-request:
+        description: URL of the promotion pull request; empty if prod already runs the tag
+        value: ${{ jobs.promote.outputs.pull-request }}
+      tag:
+        description: The promoted image tag
+        value: ${{ jobs.promote.outputs.tag }}
+
+permissions:
+  contents: read
+
+env:
+  COSIGN_VERSION: v3.1.6
+  SIGNER_ISSUER: https://token.actions.githubusercontent.com
+  SIGNER_IDENTITY: ^https://github\.com/MohitSG96/forge/\.github/workflows/reusable-service-ci\.yml@refs/tags/ci-v[0-9]+.*$
+  # Prod-only Helm values written on the first promotion. The chart's dev-sized canary defaults
+  # (rollout.pause 30s, ADR 0012) become a longer observation window before the analysis.
+  PROD_DEFAULTS: |
+    rollout:
+      pause: 5m
+
+jobs:
+  promote:
+    name: Promote to prod
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      packages: read   # read the image signature from GHCR (images may be private)
+    concurrency:
+      group: promote-${{ inputs.gitops-repo }}-${{ inputs.service-name }}
+      cancel-in-progress: false
+    outputs:
+      pull-request: ${{ steps.pr.outputs.url }}
+      tag: ${{ steps.source.outputs.tag }}
+    steps:
+      - id: repo
+        name: Check inputs
+        env:
+          SERVICE: ${{ inputs.service-name }}
+          TAG: ${{ inputs.tag }}
+          GITOPS_REPO: ${{ inputs.gitops-repo }}
+          DOMAIN: ${{ inputs.domain }}
+          PROD_VALUES: ${{ inputs.prod-values }}
+        run: |
+          set -euo pipefail
+          [[ $SERVICE =~ ^[a-z][a-z0-9-]{1,38}[a-z0-9]$ ]] || { echo "::error::invalid service-name"; exit 1; }
+          [[ -z $TAG || $TAG =~ ^[A-Za-z0-9_][A-Za-z0-9_.-]{0,127}$ ]] || { echo "::error::invalid tag"; exit 1; }
+          [[ $DOMAIN =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] || { echo "::error::invalid domain"; exit 1; }
+          if [[ -n $PROD_VALUES ]]; then
+            yq -e 'tag == "!!map"' <<<"$PROD_VALUES" > /dev/null || { echo "::error::prod-values must be a YAML map"; exit 1; }
+          fi
+          [[ $GITOPS_REPO =~ ^([A-Za-z0-9-]+)/([A-Za-z0-9._-]+)$ ]] || { echo "::error::gitops-repo must be owner/repo"; exit 1; }
+          echo "owner=${BASH_REMATCH[1]}" >> "$GITHUB_OUTPUT"
+          echo "name=${BASH_REMATCH[2]}" >> "$GITHUB_OUTPUT"
+
+      - id: app-token
+        uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
+        with:
+          client-id: ${{ secrets.FORGE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.FORGE_APP_PRIVATE_KEY }}
+          owner: ${{ steps.repo.outputs.owner }}
+          repositories: ${{ steps.repo.outputs.name }}
+          permission-contents: write
+          permission-pull-requests: write
+
+      - id: source
+        name: Read the dev entry
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          GITOPS_REPO: ${{ inputs.gitops-repo }}
+          SERVICE: ${{ inputs.service-name }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          git clone --quiet --depth 1 "https://x-access-token:${GH_TOKEN}@github.com/${GITOPS_REPO}.git" gitops
+          dev="gitops/dev/${SERVICE}"
+          if [[ ! -f ${dev}/values.yaml || ! -f ${dev}/config.yaml ]]; then
+            echo "::error::${dev#gitops/}/ is not on main of ${GITOPS_REPO}; merge the add-${SERVICE}-dev pull request first"
+            exit 1
+          fi
+          repository=$(yq -e '.image.repository' "${dev}/values.yaml")
+          dev_tag=$(yq '.image.tag // ""' "${dev}/values.yaml")
+          tag=${TAG:-$dev_tag}
+          if [[ -z $tag || $tag == pending ]]; then
+            echo "::error::dev has no built image yet (image.tag '${dev_tag}'); let CI on main finish first"
+            exit 1
+          fi
+          if [[ ! $tag =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error::tag '${tag}' is not a full git commit SHA; prod pins chart and image to one commit"
+            exit 1
+          fi
+          [[ $tag == "$dev_tag" ]] || echo "::warning::promoting ${tag}, which is not the tag running in dev (${dev_tag})"
+          {
+            echo "repository=${repository}"
+            echo "tag=${tag}"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: ${{ env.COSIGN_VERSION }}
+      - id: verify
+        name: Verify the image signature
+        env:
+          IMAGE: ${{ steps.source.outputs.repository }}:${{ steps.source.outputs.tag }}
+          REGISTRY_USER: ${{ github.actor }}
+          REGISTRY_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cosign login ghcr.io --username "$REGISTRY_USER" --password-stdin <<<"$REGISTRY_TOKEN" > /dev/null
+          if ! out=$(cosign verify "$IMAGE" \
+                --certificate-oidc-issuer "$SIGNER_ISSUER" \
+                --certificate-identity-regexp "$SIGNER_IDENTITY" \
+                --certificate-github-workflow-repository "$GITHUB_REPOSITORY" \
+                --output json); then
+            echo "::error::${IMAGE} has no valid signature from reusable-service-ci.yml@ci-v* built by ${GITHUB_REPOSITORY}; refusing to promote"
+            exit 1
+          fi
+          digest=$(jq -r 'first(.[].critical.image."docker-manifest-digest" // empty) // ""' <<<"$out" 2>/dev/null || true)
+          echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+          echo "::notice::${IMAGE} signature verified${digest:+ (${digest})}"
+
+      - id: pr
+        name: Write prod/ and open the pull request
+        env:
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
+          APP_SLUG: ${{ steps.app-token.outputs.app-slug }}
+          GITOPS_REPO: ${{ inputs.gitops-repo }}
+          SERVICE: ${{ inputs.service-name }}
+          DOMAIN: ${{ inputs.domain }}
+          PROD_VALUES: ${{ inputs.prod-values }}
+          IMAGE: ${{ steps.source.outputs.repository }}
+          TAG: ${{ steps.source.outputs.tag }}
+          DIGEST: ${{ steps.verify.outputs.digest }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          cd gitops
+          branch="promote-${SERVICE}-prod"
+          prod="prod/${SERVICE}"
+          bot_id=$(gh api "/users/${APP_SLUG}%5Bbot%5D" --jq .id)
+          git config user.name "${APP_SLUG}[bot]"
+          git config user.email "${bot_id}+${APP_SLUG}[bot]@users.noreply.github.com"
+
+          # An open promotion PR is updated in place (reviewers' edits stay); otherwise start from main.
+          pr_url=$(gh pr list --repo "$GITOPS_REPO" --head "$branch" --base main --state open --json url --jq '.[0].url // ""')
+          if [[ -n $pr_url ]]; then
+            git fetch --quiet origin "$branch"
+            git checkout --quiet -B "$branch" FETCH_HEAD
+          else
+            git checkout --quiet -B "$branch"
+          fi
+
+          if [[ -f ${prod}/values.yaml && -f ${prod}/config.yaml ]]; then
+            yq -i ".image.tag = strenv(TAG)" "${prod}/values.yaml"
+            yq -i ".targetRevision = strenv(TAG)" "${prod}/config.yaml"
+            first=false
+            change="Sets \`image.tag\` in \`${prod}/values.yaml\` and the chart revision (\`targetRevision\` in \`config.yaml\`) to the promoted commit."
+          else
+            # First promotion: derive prod from the dev entry.
+            mkdir -p "$prod"
+            team=$(yq -e '.team' "dev/${SERVICE}/config.yaml")
+            {
+              echo '# Read by the "services" ApplicationSet in the platform (ADR 0007): this folder becomes the'
+              echo "# Argo CD Application ${SERVICE}-prod in namespace ${team}-prod."
+              echo "# Created from dev/${SERVICE}/config.yaml by reusable-promote.yml (ADR 0012)."
+              echo "# targetRevision is pinned to the promoted commit: each promotion PR moves it with image.tag."
+              yq '... comments = "" | .targetRevision = strenv(TAG)' "dev/${SERVICE}/config.yaml"
+            } > "${prod}/config.yaml"
+            printf '%s\n' "$PROD_DEFAULTS" > "${RUNNER_TEMP}/prod-defaults.yaml"
+            if [[ -n $PROD_VALUES ]]; then
+              printf '%s\n' "$PROD_VALUES" > "${RUNNER_TEMP}/prod-values.yaml"
+            else
+              echo '{}' > "${RUNNER_TEMP}/prod-values.yaml"
+            fi
+            export HOST="${SERVICE}.prod.${DOMAIN}"
+            change="First promotion: \`${prod}/\` created from \`dev/${SERVICE}/\` (host \`${HOST}\`, prod rollout settings). Review the values before merging."
+            {
+              echo "# Helm values for ${SERVICE} in prod (service contract, \"Helm chart values\")."
+              echo "# Created from dev/${SERVICE}/values.yaml by reusable-promote.yml; each promotion PR"
+              echo "# sets image.tag to a signed image that ran in dev. Prod-only settings (for example the"
+              echo "# rollout: canary block) belong here and are kept by later promotions."
+              yq '... comments = ""
+                  | .image.tag = strenv(TAG)
+                  | .ingress.host = strenv(HOST)
+                  | . * load(strenv(RUNNER_TEMP) + "/prod-defaults.yaml")
+                  | . * load(strenv(RUNNER_TEMP) + "/prod-values.yaml")
+                  | ... style = ""' "dev/${SERVICE}/values.yaml"
+            } > "${prod}/values.yaml"
+            first=true
+          fi
+
+          git add "$prod"
+          short=${TAG:0:7}
+          [[ $TAG =~ ^[0-9a-f]{40}$ ]] || short=$TAG
+          if git diff --cached --quiet; then
+            if [[ -z $pr_url ]]; then   # branch started from main: prod on main already has this tag
+              echo "::notice::prod already runs ${TAG}; nothing to promote"
+              echo "### ${SERVICE}: prod already runs \`${TAG}\`" >> "$GITHUB_STEP_SUMMARY"
+              echo "url=" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+          else
+            if $first; then msg="feat(prod): add ${SERVICE} at ${short}"; else msg="chore(${SERVICE}): promote ${short} to prod"; fi
+            git commit --quiet -m "$msg" -m "Image: ${IMAGE}:${TAG}${DIGEST:+ (${DIGEST})}" -m "Promoted by ${RUN_URL}"
+            if [[ -n $pr_url ]]; then
+              git push --quiet origin "HEAD:${branch}"
+            else
+              git push --quiet --force origin "HEAD:${branch}"   # resets a stale branch from a closed PR
+            fi
+          fi
+
+          title="Promote ${SERVICE} ${short} to prod"
+          body=$(cat <<EOF
+          Promotes \`${SERVICE}\` to the \`prod\` environment (ADR 0012).
+
+          - Image: \`${IMAGE}:${TAG}\`${DIGEST:+ (\`${DIGEST}\`)}
+          - Signature: verified with \`cosign verify\` (keyless, \`reusable-service-ci.yml@ci-v*\`, built by \`${GITHUB_REPOSITORY}\`)
+          - ${change}
+          - Requested by @${GITHUB_ACTOR} in ${RUN_URL}
+
+          Merging deploys to prod through Argo CD as an Argo Rollouts canary; a failed analysis rolls back automatically.
+          EOF
+          )
+          if [[ -n $pr_url ]]; then
+            gh pr edit "$pr_url" --title "$title" --body "$body" > /dev/null
+          else
+            pr_url=$(gh pr create --repo "$GITOPS_REPO" --base main --head "$branch" --title "$title" --body "$body")
+          fi
+          echo "url=${pr_url}" >> "$GITHUB_OUTPUT"
+          echo "### ${SERVICE}: [${title}](${pr_url})" >> "$GITHUB_STEP_SUMMARY"
+          echo "::notice::${pr_url}"

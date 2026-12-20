@@ -1,0 +1,15 @@
+# Wave 2: Kyverno policies (ADR 0011), once the Kyverno CRDs and webhooks from wave 1 exist.
+# Argo CD reports each policy Healthy only when Kyverno has configured its webhook.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+{{ include "forge.meta" (list "kyverno-policies" "2") }}
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: kyverno
+  source:
+    repoURL: {{ .Values.repoURL }}
+    targetRevision: {{ .Values.targetRevision }}
+    path: infra/platform/kyverno
+  {{- include "forge.syncPolicy" . | nindent 2 }}

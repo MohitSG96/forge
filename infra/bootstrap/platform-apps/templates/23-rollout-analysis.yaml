@@ -1,0 +1,15 @@
+# Wave 2: platform-owned Argo Rollouts analysis (ADR 0012), once the Argo Rollouts CRDs from
+# wave 1 exist. Service charts reference forge-http-health with clusterScope: true.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+{{ include "forge.meta" (list "rollout-analysis" "2") }}
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: argo-rollouts
+  source:
+    repoURL: {{ .Values.repoURL }}
+    targetRevision: {{ .Values.targetRevision }}
+    path: infra/platform/rollouts
+  {{- include "forge.syncPolicy" . | nindent 2 }}

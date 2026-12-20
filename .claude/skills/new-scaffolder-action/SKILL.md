@@ -34,7 +34,7 @@ The module's `register` uses `scaffolderActionsExtensionPoint` + `coreServices.r
 - **Input validation:** service name DNS-1123, length <= 40; reject anything else early
 - **Idempotent:** find-then-create/update. Keycloak: GET clients?clientId=; Grafana: dashboard
   `uid` = service name, POST with `overwrite: true`; GitOps: reuse open PR on branch
-  `forge/add-<name>`
+  `add-<name>-<env>` (the branch CI bumps, ADR 0007)
 - **Dry-run:** `if (ctx.isDryRun) { ctx.output(...plausible values); return; }`
 - **Secrets:** credentials from config only; never `ctx.logger` a token or client secret;
   a generated client secret is written to a Kubernetes Secret or returned with
@@ -43,12 +43,12 @@ The module's `register` uses `scaffolderActionsExtensionPoint` + `coreServices.r
 
 ## 3. Per-action notes
 - `forge:keycloak:create-client`: realm `forge`; client credentials of service account
-  `forge-scaffolder` (role `manage-clients` only). Creates the client + default roles
+  `forge-scaffolder` (realm-management roles per ADR 0008). Creates a public PKCE client + roles
   (`<name>:read`, `<name>:write`), returns `clientId`, `issuerUrl`.
-- `forge:grafana:create-dashboard`: renders `observability/dashboards/red-service.json.njk`
+- `forge:grafana:create-dashboard`: renders `observability/dashboards/red-service.json`
   (or equivalent) with the service name/namespace; POST `/api/dashboards/db` into folder
   `Services`; returns `dashboardUrl`, `uid`.
-- `forge:gitops:add-app`: writes `gitops/dev/<name>/application.yaml` + `values.yaml` and opens
+- `forge:gitops:add-app`: writes `dev/<name>/config.yaml` + `values.yaml` in `dev-forge-tiger/forge-gitops` (ADR 0007) and opens
   a PR with the GitHub App's Octokit from `ScmIntegrations`/`DefaultGithubCredentialsProvider`;
   returns `pullRequestUrl`. Consider composing with `publish:github:pull-request` if it covers
   the need, and record the choice in an ADR.

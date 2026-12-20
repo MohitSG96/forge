@@ -1,0 +1,154 @@
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: react-app
+  title: React app
+  description: >-
+    A React 19 + Vite single-page app in TypeScript with Keycloak login (authorization code +
+    PKCE), served as static files by nginx, with a Helm chart (Argo Rollouts canary) and CI,
+    deployed to dev by Argo CD.
+  tags: [react, vite, typescript, frontend, recommended]
+spec:
+  owner: group:platform
+  type: website
+
+  parameters:
+    - title: App
+      required: [name, description, owner, system]
+      properties:
+        name:
+          title: Name
+          type: string
+          description: Lowercase kebab-case. Used for the repo, image, Kubernetes resources and Keycloak client.
+          pattern: '^[a-z][a-z0-9-]{1,38}[a-z0-9]$'
+          ui:autofocus: true
+        description:
+          title: Description
+          type: string
+          description: One sentence on what the app does.
+          maxLength: 200
+        owner:
+          title: Owner
+          type: string
+          description: The team that owns the app. Its name becomes the namespace prefix (<team>-dev).
+          ui:field: OwnerPicker
+          ui:options:
+            catalogFilter:
+              kind: [Group]
+        system:
+          title: System
+          type: string
+          description: The system the app belongs to.
+          ui:field: EntityPicker
+          ui:options:
+            catalogFilter:
+              kind: [System]
+            defaultKind: System
+        api:
+          title: Backend service (optional)
+          type: string
+          description: >-
+            A Forge service the app calls with the signed-in user's token. Its dev URL goes into
+            the app's runtime config; the example page calls its /items endpoint.
+          ui:field: EntityPicker
+          ui:options:
+            catalogFilter:
+              kind: [Component]
+              spec.type: service
+            defaultKind: Component
+    - title: Repository
+      required: [repoUrl]
+      properties:
+        repoUrl:
+          title: Repository
+          type: string
+          description: Use the app name as the repository name.
+          ui:field: RepoUrlPicker
+          ui:options:
+            allowedHosts: [github.com]
+            allowedOwners: [dev-forge-tiger]
+
+  steps:
+    - id: fetch
+      name: Generate the app
+      action: fetch:template
+      input:
+        url: ./skeleton
+        # Helm, nginx and lockfile contents must not go through Nunjucks; their paths still do.
+        copyWithoutTemplating:
+          - charts/*/templates/**
+          - nginx/**
+          - pnpm-lock.yaml
+        values:
+          name: ${{ parameters.name }}
+          description: ${{ parameters.description }}
+          owner: ${{ parameters.owner }}
+          team: ${{ parameters.owner | parseEntityRef | pick('name') }}
+          system: ${{ parameters.system | parseEntityRef | pick('name') }}
+          apiName: ${{ (parameters.api | parseEntityRef | pick('name')) if parameters.api else '' }}
+          repoOwner: ${{ (parameters.repoUrl | parseRepoUrl).owner }}
+          repoName: ${{ (parameters.repoUrl | parseRepoUrl).repo }}
+          domain: forge.localtest.me
+
+    - id: publish
+      name: Create the GitHub repository
+      action: publish:github
+      input:
+        gitCommitMessage: 'feat: initial commit'  # Conventional Commits from the first commit (semantic-release)
+        repoUrl: ${{ parameters.repoUrl }}
+        description: ${{ parameters.description }}
+        repoVisibility: public
+        defaultBranch: main
+        protectDefaultBranch: true
+        requiredApprovingReviewCount: 0
+
+    - id: keycloak
+      name: Create the Keycloak client
+      action: forge:keycloak:create-client
+      input:
+        name: ${{ parameters.name }}
+        team: ${{ parameters.owner | parseEntityRef | pick('name') }}
+        redirectBaseUrl: https://${{ parameters.name }}.dev.forge.localtest.me
+        # Login callback, and / as the post-logout target (src/auth.ts).
+        redirectPaths: [/auth/callback, /]
+
+    - id: gitops
+      name: Add the app to dev (GitOps pull request)
+      action: forge:gitops:add-app
+      input:
+        name: ${{ parameters.name }}
+        team: ${{ parameters.owner | parseEntityRef | pick('name') }}
+        env: dev
+        repoUrl: ${{ parameters.repoUrl }}
+        values:
+          oidc:
+            issuerUrl: ${{ steps.keycloak.output.issuerUrl }}
+            clientId: ${{ steps.keycloak.output.clientId }}
+          api:
+            baseUrl: ${{ ('https://' + (parameters.api | parseEntityRef | pick('name')) + '.dev.forge.localtest.me') if parameters.api else '' }}
+          database:
+            enabled: false
+
+    # No Grafana step: a static site has no /metrics, so the RED dashboard has nothing to show
+    # (ADR 0009 consequences). See README.md, "Decisions".
+
+    - id: register
+      name: Register in the catalog
+      action: catalog:register
+      input:
+        repoContentsUrl: ${{ steps.publish.output.repoContentsUrl }}
+        catalogInfoPath: /catalog-info.yaml
+
+  output:
+    links:
+      - title: Repository
+        url: ${{ steps.publish.output.remoteUrl }}
+      - title: GitOps pull request
+        if: ${{ steps.gitops.output.pullRequestUrl }}
+        url: ${{ steps.gitops.output.pullRequestUrl }}
+      - title: App (dev)
+        icon: externalLink
+        url: https://${{ parameters.name }}.dev.forge.localtest.me
+      - title: Open in catalog
+        icon: catalog
+        entityRef: ${{ steps.register.output.entityRef }}

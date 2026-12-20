@@ -1,0 +1,83 @@
+# Wave 5: scaffolded services (ADR 0007). Every folder <env>/<name>/ in the GitOps repo with a
+# config.yaml becomes the Application <name>-<env>: chart from the service repo, values from
+# the GitOps repo. The services project limits what those Applications may deploy.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: services
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  description: Services created from golden-path templates
+  sourceRepos:
+    - https://github.com/dev-forge-tiger/*
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: "*-dev"
+    - server: https://kubernetes.default.svc
+      namespace: "*-prod"
+  # Only namespaces (CreateNamespace) at cluster scope; no CRDs, RBAC or webhooks. Every
+  # namespaced kind except those blacklisted below is allowed, which covers the Argo Rollouts
+  # Rollout (and AnalysisTemplate, if a chart ships its own) of ADR 0012; AnalysisRuns are
+  # created by the Rollouts controller, not by Argo CD. The ClusterAnalysisTemplate
+  # forge-http-health is cluster-scoped and stays platform-owned (rollout-analysis app).
+  clusterResourceWhitelist:
+    - group: ""
+      kind: Namespace
+  namespaceResourceBlacklist:
+    - group: ""
+      kind: ResourceQuota
+    - group: ""
+      kind: LimitRange
+---
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: services
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "5"
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: {{ .Values.gitopsRepoURL }}
+        revision: main
+        files:
+          - path: "*/*/config.yaml"
+  template:
+    metadata:
+      name: {{`'{{ .name }}-{{ index .path.segments 0 }}'`}}
+      labels:
+        forge.dev/service: {{`'{{ .name }}'`}}
+        forge.dev/env: {{`'{{ index .path.segments 0 }}'`}}
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io/foreground
+    spec:
+      project: services
+      sources:
+        - repoURL: {{`'{{ .repoURL }}'`}}
+          targetRevision: {{`'{{ .targetRevision }}'`}}
+          path: {{`'{{ .chartPath }}'`}}
+          helm:
+            releaseName: {{`'{{ .name }}'`}}
+            valueFiles:
+              - {{`'$values/{{ .path.path }}/values.yaml'`}}
+        - repoURL: {{ .Values.gitopsRepoURL }}
+          targetRevision: main
+          ref: values
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: {{`'{{ .team }}-{{ index .path.segments 0 }}'`}}
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        retry:
+          limit: 5
+          backoff: { duration: 10s, factor: 2, maxDuration: 3m }
+        syncOptions:
+          - CreateNamespace=true
+          - ServerSideApply=true

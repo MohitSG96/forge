@@ -1,0 +1,139 @@
+apiVersion: scaffolder.backstage.io/v1beta3
+kind: Template
+metadata:
+  name: fastapi-service
+  title: FastAPI service
+  description: >-
+    A FastAPI REST API on Python 3.12 with PostgreSQL (SQLAlchemy, Alembic), Keycloak JWT auth,
+    Prometheus metrics, OpenAPI docs, a Helm chart and CI, deployed to dev by Argo CD.
+  tags: [python, fastapi, postgresql]
+spec:
+  owner: group:platform
+  type: service
+
+  parameters:
+    - title: Service
+      required: [name, description, owner, system]
+      properties:
+        name:
+          title: Name
+          type: string
+          description: Lowercase kebab-case. Used for the repo, image, Kubernetes resources and Keycloak client.
+          pattern: '^[a-z][a-z0-9-]{1,38}[a-z0-9]$'
+          ui:autofocus: true
+        description:
+          title: Description
+          type: string
+          description: One sentence on what the service does.
+          maxLength: 200
+        owner:
+          title: Owner
+          type: string
+          description: The team that owns the service. Its name becomes the namespace prefix (<team>-dev).
+          ui:field: OwnerPicker
+          ui:options:
+            catalogFilter:
+              kind: [Group]
+        system:
+          title: System
+          type: string
+          description: The system the service belongs to.
+          ui:field: EntityPicker
+          ui:options:
+            catalogFilter:
+              kind: [System]
+            defaultKind: System
+    - title: Repository
+      required: [repoUrl]
+      properties:
+        repoUrl:
+          title: Repository
+          type: string
+          description: Use the service name as the repository name.
+          ui:field: RepoUrlPicker
+          ui:options:
+            allowedHosts: [github.com]
+            allowedOwners: [dev-forge-tiger]
+
+  steps:
+    - id: fetch
+      name: Generate the service
+      action: fetch:template
+      input:
+        url: ./skeleton
+        # Helm, lockfile and Alembic (Mako) contents must not go through Nunjucks; their paths
+        # still do.
+        copyWithoutTemplating:
+          - charts/*/templates/**
+          - uv.lock
+          - migrations/script.py.mako
+        values:
+          name: ${{ parameters.name }}
+          description: ${{ parameters.description }}
+          owner: ${{ parameters.owner }}
+          team: ${{ parameters.owner | parseEntityRef | pick('name') }}
+          system: ${{ parameters.system | parseEntityRef | pick('name') }}
+          repoOwner: ${{ (parameters.repoUrl | parseRepoUrl).owner }}
+          repoName: ${{ (parameters.repoUrl | parseRepoUrl).repo }}
+          domain: forge.localtest.me
+
+    - id: publish
+      name: Create the GitHub repository
+      action: publish:github
+      input:
+        gitCommitMessage: 'feat: initial commit'  # Conventional Commits from the first commit (semantic-release)
+        repoUrl: ${{ parameters.repoUrl }}
+        description: ${{ parameters.description }}
+        repoVisibility: public
+        defaultBranch: main
+        protectDefaultBranch: true
+        requiredApprovingReviewCount: 0
+
+    - id: keycloak
+      name: Create the Keycloak client
+      action: forge:keycloak:create-client
+      input:
+        name: ${{ parameters.name }}
+        team: ${{ parameters.owner | parseEntityRef | pick('name') }}
+        redirectBaseUrl: https://${{ parameters.name }}.dev.forge.localtest.me
+
+    - id: gitops
+      name: Add the service to dev (GitOps pull request)
+      action: forge:gitops:add-app
+      input:
+        name: ${{ parameters.name }}
+        team: ${{ parameters.owner | parseEntityRef | pick('name') }}
+        env: dev
+        repoUrl: ${{ parameters.repoUrl }}
+        values:
+          oidc:
+            issuerUrl: ${{ steps.keycloak.output.issuerUrl }}
+            audience: ${{ steps.keycloak.output.clientId }}
+
+    - id: dashboard
+      name: Create the Grafana dashboard
+      action: forge:grafana:create-dashboard
+      input:
+        name: ${{ parameters.name }}
+        namespace: ${{ parameters.owner | parseEntityRef | pick('name') }}-dev
+
+    - id: register
+      name: Register in the catalog
+      action: catalog:register
+      input:
+        repoContentsUrl: ${{ steps.publish.output.repoContentsUrl }}
+        catalogInfoPath: /catalog-info.yaml
+
+  output:
+    links:
+      - title: Repository
+        url: ${{ steps.publish.output.remoteUrl }}
+      - title: GitOps pull request
+        if: ${{ steps.gitops.output.pullRequestUrl }}
+        url: ${{ steps.gitops.output.pullRequestUrl }}
+      - title: Grafana dashboard
+        icon: dashboard
+        url: ${{ steps.dashboard.output.dashboardUrl }}
+      - title: Open in catalog
+        icon: catalog
+        entityRef: ${{ steps.register.output.entityRef }}
