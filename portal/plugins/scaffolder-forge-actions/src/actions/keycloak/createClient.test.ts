@@ -178,7 +178,10 @@ describe('forge:keycloak:create-client', () => {
       implicitFlowEnabled: false,
       redirectUris: ['https://orders-api.dev.forge.localtest.me/docs/*'],
       webOrigins: ['https://orders-api.dev.forge.localtest.me'],
-      attributes: { 'pkce.code.challenge.method': 'S256' },
+    });
+    expect(kc.state.clients[0].attributes).toEqual({
+      'pkce.code.challenge.method': 'S256',
+      'post.logout.redirect.uris': '+',
     });
     expect(kc.state.clients[0]).not.toHaveProperty('secret');
     const clientUuid = kc.state.clients[0].id;
@@ -241,16 +244,113 @@ describe('forge:keycloak:create-client', () => {
         'https://orders-api.dev.forge.localtest.me/docs/*',
       ],
       webOrigins: ['https://orders-api.dev.forge.localtest.me'],
-      attributes: {
-        'some.attribute': 'kept',
-        'pkce.code.challenge.method': 'S256',
-      },
+    });
+    expect(kc.state.clients[0].attributes).toEqual({
+      'some.attribute': 'kept',
+      'pkce.code.challenge.method': 'S256',
+      'post.logout.redirect.uris': '+',
     });
     expect(kc.state.roles.get('existing-uuid')?.map(r => r.name)).toEqual([
       'orders-api:read',
       'orders-api:write',
     ]);
     expect(kc.state.mappings.get('g-orders/existing-uuid')).toHaveLength(2);
+  });
+
+  describe('redirectPaths', () => {
+    const spa = {
+      ...input,
+      name: 'orders-web',
+      redirectBaseUrl: 'https://orders-web.dev.forge.localtest.me/',
+      redirectPaths: ['/auth/callback', '/', '/auth/callback'],
+    };
+
+    it('registers one redirect URI per path on the origin, without duplicates', async () => {
+      await action().handler(mockContext(spa).ctx);
+
+      expect(kc.state.clients).toHaveLength(1);
+      expect(kc.state.clients[0].redirectUris).toEqual([
+        'https://orders-web.dev.forge.localtest.me/auth/callback',
+        'https://orders-web.dev.forge.localtest.me/',
+      ]);
+      expect(kc.state.clients[0].webOrigins).toEqual([
+        'https://orders-web.dev.forge.localtest.me',
+      ]);
+      expect(kc.state.clients[0].attributes['post.logout.redirect.uris']).toBe(
+        '+',
+      );
+    });
+
+    it('is idempotent with custom paths', async () => {
+      await action().handler(mockContext(spa).ctx);
+      requests.length = 0;
+      await action().handler(mockContext(spa).ctx);
+      expect(writes(requests).map(r => r.path)).toEqual([
+        '/realms/forge/protocol/openid-connect/token',
+      ]);
+    });
+
+    it('adds only the missing paths to an existing client and keeps its own settings', async () => {
+      kc.state.clients.push({
+        id: 'web-uuid',
+        clientId: 'orders-web',
+        redirectUris: [
+          'https://orders-web.dev.forge.localtest.me/docs/*',
+          'https://orders-web.dev.forge.localtest.me/',
+        ],
+        webOrigins: ['+'],
+        attributes: {
+          'pkce.code.challenge.method': 'S256',
+          'post.logout.redirect.uris': 'https://elsewhere.test/bye',
+        },
+      });
+
+      const { ctx, logged } = mockContext(spa);
+      await action().handler(ctx);
+
+      expect(kc.state.clients).toHaveLength(1);
+      expect(kc.state.clients[0].redirectUris).toEqual([
+        'https://orders-web.dev.forge.localtest.me/docs/*',
+        'https://orders-web.dev.forge.localtest.me/',
+        'https://orders-web.dev.forge.localtest.me/auth/callback',
+      ]);
+      expect(kc.state.clients[0].webOrigins).toEqual(['+']);
+      // An explicit post-logout list is the realm admin's choice and is left alone.
+      expect(kc.state.clients[0].attributes['post.logout.redirect.uris']).toBe(
+        'https://elsewhere.test/bye',
+      );
+      expect(logged()).toContain(
+        'added redirect URI https://orders-web.dev.forge.localtest.me/auth/callback',
+      );
+    });
+
+    it('dry-run reports the redirect URIs it would register', async () => {
+      const { ctx, logged } = mockContext(spa, { isDryRun: true });
+      await action().handler(ctx);
+      expect(requests).toHaveLength(0);
+      expect(logged()).toContain(
+        'https://orders-web.dev.forge.localtest.me/auth/callback, https://orders-web.dev.forge.localtest.me/',
+      );
+    });
+
+    it.each([
+      ['a relative path', ['auth/callback']],
+      ['an absolute URL', ['https://evil.test/cb']],
+      ['a protocol-relative URL', ['//evil.test/cb']],
+      ['a query', ['/cb?next=/']],
+      ['a fragment', ['/cb#x']],
+      ['a wildcard before the end', ['/a*/b']],
+      ['a parent segment', ['/docs/../admin']],
+      ['whitespace', ['/a b']],
+      ['an empty string', ['']],
+      ['an empty list', []],
+    ])('rejects %s before any request', async (_, redirectPaths) => {
+      const { ctx } = mockContext({ ...spa, redirectPaths });
+      await expect(action().handler(ctx)).rejects.toThrow(
+        /Invalid input: redirectPaths/,
+      );
+      expect(requests).toHaveLength(0);
+    });
   });
 
   it('dry-run returns plausible outputs without calling Keycloak', async () => {

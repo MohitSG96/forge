@@ -1,0 +1,17 @@
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: ${{ values.name }}
+  description: ${{ values.description | dump }}
+  annotations:
+    github.com/project-slug: ${{ values.repoOwner }}/${{ values.repoName }}
+    backstage.io/techdocs-ref: dir:.
+  tags: [typescript, library, npm]
+  links:
+    - url: https://github.com/${{ values.repoOwner }}/${{ values.repoName }}/releases
+      title: Releases and changelog
+spec:
+  type: library
+  lifecycle: experimental
+  owner: group:${{ values.team }}
+  system: ${{ values.system }}

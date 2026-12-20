@@ -1,0 +1,7 @@
+{
+  "oidc": {
+    "issuerUrl": "https://keycloak.${{ values.domain }}/realms/forge",
+    "clientId": "${{ values.name }}"
+  },
+  "apiBaseUrl": "${{ ('https://' + values.apiName + '.dev.' + values.domain) if values.apiName else '' }}"
+}

@@ -1,0 +1,94 @@
+# Argo Rollouts canary (service contract, "Kubernetes"; ADR 0012). The HPA scales this Rollout.
+# Steps come from .Values.rollout.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
+metadata:
+  name: {{ include "service.name" . }}
+  labels:
+    {{- include "service.labels" . | nindent 4 }}
+spec:
+  {{- if not .Values.autoscaling.enabled }}
+  replicas: {{ .Values.autoscaling.minReplicas }}
+  {{- end }}
+  revisionHistoryLimit: 3
+  selector:
+    matchLabels:
+      {{- include "service.selectorLabels" . | nindent 6 }}
+  strategy:
+    canary:
+      # No traffic router: the Service balances over stable and canary pods, so the weight is
+      # the share of replicas running the new version.
+      steps:
+        - setWeight: {{ include "service.canaryWeight" . }}
+        {{- with .Values.rollout.pause }}
+        - pause: { duration: {{ . | quote }} }
+        {{- end }}
+        {{- with .Values.rollout.analysis }}
+        {{- if .enabled }}
+        - analysis:
+            templates:
+              - templateName: {{ required "rollout.analysis.template is required when analysis is enabled" .template }}
+                clusterScope: true
+            args:
+              - name: service-name
+                value: {{ include "service.name" $ }}
+              - name: namespace
+                valueFrom:
+                  fieldRef:
+                    fieldPath: metadata.namespace
+              {{- range $name, $value := omit (.args | default dict) "service-name" "namespace" }}
+              - name: {{ $name }}
+                value: {{ $value | toString | quote }}
+              {{- end }}
+        {{- end }}
+        {{- end }}
+        # After the last step the new version is promoted to 100 % and the old one scaled down.
+  template:
+    metadata:
+      labels:
+        {{- include "service.labels" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include "app.configJson" . | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        fsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: app
+          image: {{ include "service.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          livenessProbe:
+            httpGet: { path: /healthz, port: http }
+            periodSeconds: 20
+            timeoutSeconds: 2
+          readinessProbe:
+            httpGet: { path: /readyz, port: http }
+            periodSeconds: 10
+            timeoutSeconds: 3
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            {{- include "service.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            - { name: tmp, mountPath: /tmp }
+            - { name: config, mountPath: /etc/app, readOnly: true }
+      volumes:
+        # nginx writes its pid file and temporary files here.
+        - name: tmp
+          emptyDir: {}
+        - name: config
+          configMap:
+            name: {{ include "service.name" . }}-config
