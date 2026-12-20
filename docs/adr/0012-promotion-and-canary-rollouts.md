@@ -15,7 +15,9 @@ from a `promote.yml` (`workflow_dispatch`) in each service repo:
 1. reads `image.tag` from `dev/<name>/values.yaml` (or takes a tag input);
 2. checks the image signature with `cosign verify` and the ADR 0011 identity;
 3. writes `prod/<name>/config.yaml` and `values.yaml` (created from the dev entry on the first
-   promotion, with host `<name>.prod.<domain>`; afterwards only `image.tag` changes);
+   promotion, with host `<name>.prod.<domain>`; afterwards only `image.tag` changes). Prod's
+   `targetRevision` is pinned to the same commit SHA as `image.tag` (amended 2026-12-20: with
+   `main`, a chart change in the service repo reached prod without a promotion PR);
 4. opens or updates the pull request `promote-<name>-prod` with the `FORGE_APP_*` GitHub App.
 A person merges it: the pull request is the production gate. The CI GitHub App needs
 `Pull requests: write` on forge-gitops in addition to `Contents: write`.

@@ -14,7 +14,7 @@ on:
 
 jobs:
   promote:
-    uses: MohitSG96/forge/.github/workflows/reusable-promote.yml@ci-v2
+    uses: MohitSG96/forge/.github/workflows/reusable-promote.yml@ci-v2.1
     with:
       service-name: ${{ values.name }}
       tag: ${{ '${{' }} inputs.tag }}
