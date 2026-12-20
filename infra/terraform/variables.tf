@@ -13,7 +13,7 @@ variable "name" {
 variable "kubernetes_version" {
   description = "EKS Kubernetes version (<major>.<minor>)"
   type        = string
-  default     = "1.36"
+  default     = "1.37" # EKS default on 2026-12-20; matches kind
 }
 
 variable "vpc_cidr" {

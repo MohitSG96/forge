@@ -76,3 +76,28 @@ Git still asked for the broken version. Prod stayed on `64bda68` throughout.
 The first measurement ran before Prometheus had scraped a 5xx from the canary, so detection
 took one extra 30 s interval. A shorter scrape interval for service pods, or starting the
 analysis together with the pause, would cut the time to about 30 s.
+
+### 2026-12-20, cloud mode on AWS EKS (`make cloud-up` / `make cloud-down`, ADR 0014)
+
+`us-east-1`, EKS 1.36, two `t3.xlarge` spot nodes (one per AZ), domain `100-50-202-61.sslip.io`.
+
+| Step | Time (UTC) | Duration |
+|---|---|---|
+| `terraform apply` started (VPC, NAT gateway first) | ~14:49 | |
+| EKS control plane active | 15:04:12 | ~15 min |
+| Node group active, 2 nodes `Ready` | 15:06:50 | 2 min 38 s |
+| Portal image built locally and pushed to ECR, Argo CD installed | 15:07–15:16 | ~8 min |
+| All 22 Argo CD applications Synced/Healthy | 15:27:40 | 11 min 21 s |
+| `make cloud-down` started | 15:34:24 | |
+| Platform removed (NLB, EBS volumes), `terraform destroy`: 77 resources | 15:48:50 | 14 min 26 s |
+
+About 38 minutes from `terraform apply` to a healthy platform, and about an hour of running cost
+in all. Checked live: the 8 ExternalSecrets synced from Secrets Manager; the NLB answered on both
+reserved Elastic IPs; the Keycloak, portal and Loki volumes bound on gp3; portal, Argo CD,
+Grafana and Keycloak answered over HTTPS with the cloud CA; Argo CD and portal sign-in through
+Keycloak. After `cloud-down` no cluster, load balancer, volume, Elastic IP, NAT gateway, VPC,
+ECR repository or secret was left; only the Terraform state bucket remains.
+
+The run found one bug, fixed on the way: the demo user's email was `demo@<domain>` while the
+portal's catalog has `demo@forge.localtest.me`, so portal sign-in failed on any other domain.
+Building the portal image while EKS is being created would save about 8 minutes.
