@@ -14,7 +14,7 @@ KUBECONFORM=(kubeconform -strict -summary -ignore-missing-schemas
   -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json')
 
 echo "==> helm lint"
-helm lint --quiet "$ROOT/infra/bootstrap/platform-apps" "$ROOT/infra/platform/keycloak"
+helm lint --quiet "$ROOT/infra/bootstrap/platform-apps" "$ROOT/infra/platform/keycloak" "$ROOT/infra/platform/portal"
 
 echo "==> render platform-apps"
 helm template platform "$ROOT/infra/bootstrap/platform-apps" > "$OUT/platform-apps.yaml"
@@ -22,7 +22,8 @@ helm template platform "$ROOT/infra/bootstrap/platform-apps" > "$OUT/platform-ap
 
 echo "==> render in-repo sources"
 helm template keycloak "$ROOT/infra/platform/keycloak" > "$OUT/keycloak.yaml"
-"${KUBECONFORM[@]}" "$OUT/keycloak.yaml" "$ROOT/infra/platform/cert-manager"
+helm template portal "$ROOT/infra/platform/portal" > "$OUT/portal.yaml"
+"${KUBECONFORM[@]}" "$OUT/keycloak.yaml" "$OUT/portal.yaml" "$ROOT/infra/platform/cert-manager"
 
 echo "==> render upstream charts with their Application values"
 python3 -I - "$OUT/platform-apps.yaml" "$OUT" <<'EOF' > "$OUT/charts.tsv"

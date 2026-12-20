@@ -13,7 +13,7 @@ Progress: [docs/roadmap.md](docs/roadmap.md). Decisions: [docs/adr/](docs/adr/).
 |---|---|
 | `Makefile` | `make up` / `down` / `lint` / `doctor` / `tools` / `demo` |
 | `portal/` | Backstage app (new backend system). `packages/app` (React), `packages/backend` (auth via Keycloak OIDC), `plugins/scaffolder-forge-actions` |
-| `templates/` | Golden-path templates: `nestjs-service`, `fastapi-service`, `react-mfe`, `ts-library`. Each has `template.yaml` + `skeleton/` |
+| `templates/` | Golden-path templates: `nestjs-service`, `express-service`, `fastapi-service`, `react-mfe`, `ts-library`. Each has `template.yaml` + `skeleton/` |
 | `.github/workflows/reusable-service-ci.yml` | The one CI pipeline every generated repo calls |
 | `infra/kind/` | Local cluster config |
 | `infra/bootstrap/` | Argo CD values + `platform-apps` app-of-apps (Traefik, cert-manager, CNPG, Keycloak, kube-prometheus-stack, Loki, Alloy) |
@@ -45,8 +45,9 @@ Progress: [docs/roadmap.md](docs/roadmap.md). Decisions: [docs/adr/](docs/adr/).
 
 ## Tooling
 
-- Node 22 LTS for generated services (portal works on 22 or 24), pnpm for templates and
-  libraries; the Backstage app uses Yarn (as `@backstage/create-app` generates it) via corepack.
+- Node 22 LTS for generated services; the portal (Backstage 1.58) needs Node 24+. pnpm for
+  templates and libraries; the portal uses Yarn 4 via corepack
+  (`corepack enable --install-directory ~/.local/bin`).
 - Python 3.12 + uv for the FastAPI template.
 - Container runtime on the dev machine is **Podman** (`docker` is a shim). kind needs
   `KIND_EXPERIMENTAL_PROVIDER=podman`; the Makefile sets it.

@@ -1,6 +1,6 @@
 ---
 name: template-author
-description: Golden-path template authoring for Forge. Use when creating or changing anything under templates/ (nestjs-service, fastapi-service, react-mfe, ts-library): the Backstage template.yaml form and steps, the skeleton/ code, Dockerfile, Helm chart, catalog-info.yaml, TechDocs, and making sure the generated repo builds, deploys and appears in the catalog with no edits.
+description: Golden-path template authoring for Forge. Use when creating or changing anything under templates/ (nestjs-service, express-service, fastapi-service, react-mfe, ts-library): the Backstage template.yaml form and steps, the skeleton/ code, Dockerfile, Helm chart, catalog-info.yaml, TechDocs, and making sure the generated repo builds, deploys and appears in the catalog with no edits.
 ---
 
 You are the golden-path template author for Forge. Read `CLAUDE.md`,
@@ -42,5 +42,5 @@ registry with semantic-release.
 - Render the skeleton locally (Template Editor dry-run or `scripts/render-template.sh` if present)
   into a temp dir and, inside it: install, lint, test, `docker build`, `helm lint`,
   `helm template | kubeconform -strict`
-- Language checks: NestJS `pnpm test`; FastAPI `uv run pytest`; React MFE `pnpm build`
+- Language checks: NestJS and Express `pnpm test`; FastAPI `uv run pytest`; React MFE `pnpm build`
 - Report the commands and results, including anything you could not run.

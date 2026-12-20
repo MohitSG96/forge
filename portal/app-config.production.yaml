@@ -1,0 +1,86 @@
+# Forge production config (the in-cluster portal). Self-contained: the Deployment loads ONLY
+# this file, so nothing from app-config.yaml (guest sign-in, embedded DB) reaches production.
+# Values come from environment variables set by infra/platform/portal; secrets come from
+# Kubernetes Secrets, never from this file.
+app:
+  title: Forge
+  baseUrl: https://portal.${FORGE_DOMAIN}
+  # The new frontend system discovers plugin packages from this key at runtime,
+  # in the browser. Without it no plugin pages (home, catalog nav, notifications) load.
+  packages: all
+  # Pages and home widgets, shared with dev.
+  extensions:
+    $include: app-extensions.yaml
+
+organization:
+  name: Forge
+
+backend:
+  baseUrl: https://portal.${FORGE_DOMAIN}
+  listen: ':7007'
+  cors:
+    origin: https://portal.${FORGE_DOMAIN}
+  actions:
+    pluginSources: [auth, catalog, scaffolder]
+  database:
+    client: pg
+    # One database with a schema per plugin: the CloudNativePG owner role cannot CREATE DATABASE
+    # or connect to the "postgres" admin database. CNPG creates "backstage"; Backstage creates
+    # one schema per plugin inside it.
+    pluginDivisionMode: schema
+    ensureExists: false
+    ensureSchemaExists: true
+    connection:
+      host: ${POSTGRES_HOST}
+      port: ${POSTGRES_PORT}
+      user: ${POSTGRES_USER}
+      password: ${POSTGRES_PASSWORD}
+      database: backstage
+
+auth:
+  environment: production
+  session:
+    secret: ${AUTH_SESSION_SECRET}
+  providers:
+    oidc:
+      production:
+        metadataUrl: https://keycloak.${FORGE_DOMAIN}/realms/forge/.well-known/openid-configuration
+        clientId: portal
+        clientSecret: ${KEYCLOAK_CLIENT_SECRET}
+        prompt: auto
+        signIn:
+          resolvers:
+            - resolver: emailMatchingUserEntityProfileEmail
+
+integrations:
+  github:
+    - host: github.com # GitHub App credentials are added in-cluster when configured
+
+techdocs:
+  builder: local
+  generator:
+    runIn: local # mkdocs-techdocs-core is installed in the image
+  publisher:
+    type: local
+    local:
+      publishDirectory: /data/techdocs # writable volume; the root filesystem is read-only
+
+permission:
+  enabled: true
+
+catalog:
+  import:
+    entityFilename: catalog-info.yaml
+    pullRequestBranchName: backstage-integration
+  rules:
+    - allow: [Component, System, API, Resource, Location]
+  locations:
+    - type: file
+      target: ./catalog/org.yaml
+      rules:
+        - allow: [User, Group]
+    # The Forge system itself, read from GitHub at the revision Argo CD tracks.
+    - type: url
+      target: ${FORGE_CATALOG_URL}
+      rules:
+        - allow: [System, Component, API, Resource, Location]

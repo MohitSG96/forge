@@ -14,6 +14,7 @@
 #   FORGE_REPO_URL   git repo Argo CD pulls from         default: origin remote, as https
 #   FORGE_REVISION   branch/tag/SHA Argo CD tracks       default: main
 #   FORGE_WAIT       seconds to wait for healthy apps    default: 1200 (0 = don't wait)
+#   FORGE_GITHUB_ORG org the GitHub App discovers       default: dev-forge-tiger (ADR 0005)
 set -euo pipefail
 
 CONTEXT=${1:-kind-forge}
@@ -24,6 +25,7 @@ ARGOCD_CHART_VERSION=10.20.12
 FORGE_DOMAIN=${FORGE_DOMAIN:-forge.localtest.me}
 FORGE_REVISION=${FORGE_REVISION:-main}
 FORGE_WAIT=${FORGE_WAIT:-1200}
+FORGE_GITHUB_ORG=${FORGE_GITHUB_ORG:-dev-forge-tiger}
 if [[ -z ${FORGE_REPO_URL:-} ]]; then
   FORGE_REPO_URL=$(git -C "$ROOT" remote get-url origin 2>/dev/null \
     | sed -E 's#^git@github\.com:#https://github.com/#')
@@ -48,6 +50,40 @@ ensure_secret() {
   fi
 }
 
+# secret_value <namespace> <secret> <key> : decoded value, empty if absent
+secret_value() {
+  # jsonpath yields "" for a missing key (go-template would print its error to stdout instead)
+  local v
+  v=$(k -n "$1" get secret "$2" -o jsonpath="{.data.$3}" 2>/dev/null || true)
+  if [[ -n $v ]]; then base64 -d <<<"$v"; fi
+}
+
+# ensure_keys <namespace> <secret> <key>... : add a random value for every missing key,
+# keep existing values (so re-runs never rotate credentials behind running apps)
+ensure_keys() {
+  local ns=$1 name=$2 key; shift 2
+  k -n "$ns" get secret "$name" >/dev/null 2>&1 || k -n "$ns" create secret generic "$name" >/dev/null
+  for key in "$@"; do
+    if [[ -z $(secret_value "$ns" "$name" "$key") ]]; then
+      k -n "$ns" patch secret "$name" --type merge -p "{\"stringData\":{\"$key\":\"$(rand)\"}}" >/dev/null
+      echo "  secret $ns/$name: generated $key"
+    fi
+  done
+}
+
+# copy_secret <ns> <name> <key>=<value>... [-- <label>...] : (re)apply a secret with these values
+copy_secret() {
+  local ns=$1 name=$2 args=() labels=(); shift 2
+  while (( $# )); do
+    if [[ $1 == -- ]]; then shift; labels=("$@"); break; fi
+    args+=(--from-literal="$1"); shift
+  done
+  k -n "$ns" create secret generic "$name" "${args[@]}" --dry-run=client -o yaml \
+    | { if (( ${#labels[@]} )); then k label --local -f - "${labels[@]}" -o yaml; else cat; fi; } \
+    | k apply -f - >/dev/null
+  echo "  secret $ns/$name applied"
+}
+
 log "Cluster: $CONTEXT  domain: $FORGE_DOMAIN  repo: $FORGE_REPO_URL@$FORGE_REVISION"
 k get nodes >/dev/null
 
@@ -66,15 +102,63 @@ else
 fi
 
 log "Namespaces and secrets"
-for ns in argocd cert-manager monitoring keycloak; do ensure_ns "$ns"; done
+for ns in argocd cert-manager monitoring keycloak portal; do ensure_ns "$ns"; done
 # The CA secret is re-applied every run so a rotated CA on disk reaches the cluster.
 k -n cert-manager create secret tls forge-local-ca \
   --cert="$CA_DIR/ca.crt" --key="$CA_DIR/ca.key" --dry-run=client -o yaml | k apply -f - >/dev/null
 echo "  secret cert-manager/forge-local-ca applied"
 ensure_secret monitoring grafana-admin generic grafana-admin \
   --from-literal=admin-user=admin --from-literal=admin-password="$(rand)"
-ensure_secret keycloak forge-realm-secrets generic forge-realm-secrets \
-  --from-literal=demo-user-password="$(rand)"
+# Keycloak realm secrets: demo user + one client secret per OIDC client (realm import placeholders)
+ensure_keys keycloak forge-realm-secrets demo-user-password \
+  portal-client-secret argocd-client-secret grafana-client-secret
+# ...copied into each consuming app's namespace
+ensure_keys portal portal-secrets auth-session-secret
+k -n portal patch secret portal-secrets --type merge -p "{\"stringData\":{\"keycloak-client-secret\":\"$(secret_value keycloak forge-realm-secrets portal-client-secret)\"}}" >/dev/null
+echo "  secret portal/portal-secrets: keycloak-client-secret synced"
+copy_secret argocd argocd-oidc "clientSecret=$(secret_value keycloak forge-realm-secrets argocd-client-secret)" \
+  -- app.kubernetes.io/part-of=argocd
+copy_secret monitoring grafana-oidc \
+  "GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET=$(secret_value keycloak forge-realm-secrets grafana-client-secret)"
+
+# GitHub App credentials (ADR 0005), written by `yarn backstage-cli create-github-app <org>`.
+# Optional: without them the portal runs with GitHub discovery off. The file is never printed.
+gh_creds=${FORGE_GITHUB_APP_CREDENTIALS:-}
+if [[ -z $gh_creds ]]; then
+  shopt -s nullglob
+  found=("$CA_DIR"/../github-app-*-credentials.yaml "$ROOT"/portal/github-app-*-credentials.yaml)
+  shopt -u nullglob
+  if (( ${#found[@]} > 1 )); then
+    echo "  more than one GitHub App credentials file; set FORGE_GITHUB_APP_CREDENTIALS to pick one:" >&2
+    printf '    %s\n' "${found[@]}" >&2
+    exit 1
+  fi
+  gh_creds=${found[0]:-}
+fi
+if [[ -n $gh_creds ]]; then
+  # The CLI names the file after the App, not the org, so the org is a setting.
+  gh_org=$FORGE_GITHUB_ORG
+  before=$({ k -n portal get secret github-app -o jsonpath='{.data}' 2>/dev/null || true; } | sha256sum)
+  k -n portal create secret generic github-app \
+    --from-file=credentials.yaml="$gh_creds" --from-literal=org="$gh_org" \
+    --dry-run=client -o yaml | k apply -f - >/dev/null
+  echo "  secret portal/github-app applied (org $gh_org)"
+  # The portal reads it only at start-up, so restart it when the credentials changed.
+  if [[ $before != $(k -n portal get secret github-app -o jsonpath='{.data}' | sha256sum) ]] \
+    && k -n portal get deployment forge-portal >/dev/null 2>&1; then
+    k -n portal rollout restart deployment forge-portal >/dev/null
+    echo "  deployment portal/forge-portal restarted to load the GitHub App"
+  fi
+else
+  echo "  no GitHub App credentials found: catalog discovery stays off (see infra/bootstrap/README.md)"
+fi
+
+# Pods that call Keycloak over HTTPS trust the local CA through this ConfigMap.
+for ns in argocd monitoring portal; do
+  k -n "$ns" create configmap forge-local-ca --from-file=ca.crt="$CA_DIR/ca.crt" \
+    --dry-run=client -o yaml | k apply -f - >/dev/null
+done
+echo "  configmap forge-local-ca applied to argocd, monitoring, portal"
 
 log "CoreDNS: *.$FORGE_DOMAIN -> traefik.traefik.svc.cluster.local"
 corefile=$(k -n kube-system get configmap coredns -o jsonpath='{.data.Corefile}')
@@ -96,9 +180,24 @@ else
 fi
 
 log "Argo CD (chart $ARGOCD_CHART_VERSION)"
+# Keycloak SSO for Argo CD. Generated per machine because rootCA is the local CA.
+oidc_values=$(mktemp)
+trap 'rm -f "$oidc_values"' EXIT
+{
+  echo "configs:"
+  echo "  cm:"
+  echo "    oidc.config: |"
+  echo "      name: Keycloak"
+  echo "      issuer: https://keycloak.$FORGE_DOMAIN/realms/forge"
+  echo "      clientID: argocd"
+  echo "      clientSecret: \$argocd-oidc:clientSecret"
+  echo "      requestedScopes: [openid, profile, email]"
+  echo "      rootCA: |"
+  sed 's/^/        /' "$CA_DIR/ca.crt"
+} > "$oidc_values"
 helm --kube-context "$CONTEXT" upgrade --install argocd argo-cd \
   --repo https://argoproj.github.io/argo-helm --version "$ARGOCD_CHART_VERSION" \
-  --namespace argocd -f "$ROOT/infra/bootstrap/argocd-values.yaml" \
+  --namespace argocd -f "$ROOT/infra/bootstrap/argocd-values.yaml" -f "$oidc_values" \
   --set global.domain="argocd.$FORGE_DOMAIN" \
   --wait --timeout 10m >/dev/null
 echo "  argocd ready"
@@ -158,9 +257,10 @@ cat <<EOF
 
 Forge platform is up.
 
-  Argo CD   https://argocd.$FORGE_DOMAIN    user: admin
+  Argo CD   https://argocd.$FORGE_DOMAIN    Keycloak (group platform = admin), or user: admin
             password: kubectl --context $CONTEXT -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d
-  Grafana   https://grafana.$FORGE_DOMAIN   user: admin
+  Portal    https://portal.$FORGE_DOMAIN    sign in with Keycloak (realm "forge", user demo)
+  Grafana   https://grafana.$FORGE_DOMAIN   Keycloak, or user: admin
             password: kubectl --context $CONTEXT -n monitoring get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d
   Keycloak  https://keycloak.$FORGE_DOMAIN  (admin console)
             user/password: kubectl --context $CONTEXT -n keycloak get secret keycloak-initial-admin -o jsonpath='{.data.username}' | base64 -d  (and .data.password)

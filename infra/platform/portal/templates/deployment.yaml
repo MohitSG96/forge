@@ -1,0 +1,101 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: forge-portal
+  labels: &labels
+    app.kubernetes.io/name: forge-portal
+    app.kubernetes.io/part-of: forge
+    backstage.io/kubernetes-id: forge-portal
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  replicas: 1 # single replica is a design non-goal to change
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: forge-portal
+  template:
+    metadata:
+      labels: *labels
+    spec:
+      serviceAccountName: forge-portal
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000 # "node" in the image
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: backstage
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          # app-config.github.yaml is added only when the optional github-app Secret is mounted.
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -- --config app-config.production.yaml
+              if [ -s /etc/forge/github/credentials.yaml ]; then
+                set -- "$@" --config app-config.github.yaml
+              fi
+              exec node packages/backend "$@"
+          ports:
+            - name: http
+              containerPort: 7007
+          env:
+            - name: FORGE_DOMAIN
+              value: {{ .Values.domain | quote }}
+            - name: FORGE_CATALOG_URL
+              value: {{ .Values.catalogUrl | quote }}
+            # Trust the local CA for Keycloak, GitHub-independent HTTPS inside the cluster.
+            - name: NODE_EXTRA_CA_CERTS
+              value: /etc/forge-ca/ca.crt
+            - name: POSTGRES_HOST
+              value: portal-db-rw
+            - name: POSTGRES_PORT
+              value: "5432"
+            - name: POSTGRES_USER
+              valueFrom: { secretKeyRef: { name: portal-db-app, key: username } }
+            - name: POSTGRES_PASSWORD
+              valueFrom: { secretKeyRef: { name: portal-db-app, key: password } }
+            - name: KEYCLOAK_CLIENT_SECRET
+              valueFrom: { secretKeyRef: { name: portal-secrets, key: keycloak-client-secret } }
+            - name: AUTH_SESSION_SECRET
+              valueFrom: { secretKeyRef: { name: portal-secrets, key: auth-session-secret } }
+            - name: GITHUB_ORG
+              valueFrom: { secretKeyRef: { name: github-app, key: org, optional: true } }
+          readinessProbe:
+            httpGet: { path: /.backstage/health/v1/readiness, port: http }
+            periodSeconds: 10
+          livenessProbe:
+            httpGet: { path: /.backstage/health/v1/liveness, port: http }
+            periodSeconds: 20
+          startupProbe:
+            httpGet: { path: /.backstage/health/v1/liveness, port: http }
+            periodSeconds: 5
+            failureThreshold: 60
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: forge-ca, mountPath: /etc/forge-ca, readOnly: true }
+            - { name: techdocs, mountPath: /data/techdocs }
+            - { name: tmp, mountPath: /tmp }
+            - { name: github-app, mountPath: /etc/forge/github, readOnly: true }
+      volumes:
+        - name: forge-ca
+          configMap:
+            name: forge-local-ca # created by scripts/bootstrap.sh
+        - name: techdocs
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        - name: github-app
+          secret:
+            secretName: github-app # created by scripts/bootstrap.sh when App credentials exist
+            optional: true
+            items: [{ key: credentials.yaml, path: credentials.yaml }]
+            defaultMode: 0440 # group-readable via fsGroup 1000
