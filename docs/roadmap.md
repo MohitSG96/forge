@@ -51,7 +51,7 @@ Done when FastAPI, React (Vite) and library templates exist and Trivy, Cosign an
 - [x] `react-app` (React + Vite single-page app; [ADR 0009](adr/0009-react-vite-and-nextjs-frontend-templates.md); `web` live)
 - [x] `ts-library` + private npm registry (GitHub Packages, [ADR 0010](adr/0010-library-registry-github-packages.md); `@dev-forge-tiger/forge-utils@1.0.0`)
 - [x] Trivy gate, Cosign keyless signing, Syft SBOM (`ci-v2`; Kyverno rejects unsigned images in prod, verified live)
-- [ ] Promotion PR to prod + automatic rollback
+- [x] Promotion PR to prod + automatic rollback ([ADR 0012](adr/0012-promotion-and-canary-rollouts.md); `product` promoted to prod; a broken release aborted automatically in dev, see [metrics](metrics.md))
 
 ## Week 6: Cloud mode + polish
 Done when Terraform brings up EKS, and the README, architecture docs, demo video and measured metrics are finished.

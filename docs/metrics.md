@@ -8,7 +8,7 @@ Fill in from real runs; record date, environment (kind/EKS) and how it was measu
 | Manual setup of the same service (baseline) | | | |
 | Manual steps removed per service | | | repo, pipeline, Dockerfile, chart, SSO client, dashboard, docs |
 | Services passing scorecard | | | |
-| Argo CD rollback time | < 1 min | | |
+| Argo CD rollback time | < 1 min | ~58 s from the first 5xx to the automatic abort (33 s after the analysis started) | `product` canary in dev, Argo Rollouts, 2026-12-20 |
 
 ## Run log
 
@@ -46,3 +46,33 @@ application Degraded.
 
 Create to live: 6 min 23 s wall clock, 5 min 12 s automated. No manual GHCR step this time:
 the `ghcr-pull` secret (ADR 0011) lets the cluster pull private images.
+
+### 2026-12-20, `product` promotion to prod and automatic rollback (ADR 0012)
+
+**Promotion.** `promote` in `products-api` opened forge-gitops PR #5 for `64bda68` (signature
+verified). After it was merged by hand, Argo CD deployed `product-prod` in `platform-prod`:
+chart and image pinned to the same commit, Kyverno `forge-verify-images-prod` (Deny) admitted
+the signed image, `https://product.prod.forge.localtest.me/healthz` 200.
+
+**Rollback.** products-api PR #3 failed every request that came through the ingress
+(`X-Forwarded-For` set). Tests and kubelet probes call the pod directly, so CI passed and the
+pod stayed ready. Traffic: about 5 requests/s to `/openapi.json` on the dev host.
+
+| Step | Time (UTC) | Duration |
+|---|---|---|
+| Broken release merged (`5c1cb18`) | 13:04:12 | |
+| CI on `main` done (Trivy, push, SBOM, signature, dev tag bump) | 13:06:54 | 2 min 42 s |
+| Argo CD applied it; canary pod starting (50 %) | 13:07:18 | 24 s |
+| Canary pod serving: first HTTP 500s | ~13:08:12 | |
+| Pause over, analysis `product-6566bb4776-4-2` started; first measurement 0 (no 5xx scraped yet) | 13:08:37 | 30 s pause |
+| Second measurement: error ratio 0.92, analysis failed, Rollout aborted, all traffic on the stable version | 13:09:07–13:09:10 | ~58 s from first 5xx |
+| 20 s of traffic after the abort | 13:09:31 | 100 of 100 answered 200 |
+| Revert merged (products-api PR #4, `42c8b2c`) | 13:12:41 | |
+| Revert live in dev, Argo CD `product-dev` Synced/Healthy | 13:18:57 | 6 min 16 s |
+
+Between the abort and the revert Argo CD showed `product-dev` Degraded, as ADR 0012 expects:
+Git still asked for the broken version. Prod stayed on `64bda68` throughout.
+
+The first measurement ran before Prometheus had scraped a 5xx from the canary, so detection
+took one extra 30 s interval. A shorter scrape interval for service pods, or starting the
+analysis together with the pause, would cut the time to about 30 s.
