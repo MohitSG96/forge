@@ -15,7 +15,7 @@ indistinguishable from `express-service`.
 | `prisma/` | Schema (`Item`) and the initial migration |
 | `Dockerfile` | node:22 slim build, distroless `nodejs22-debian13` runtime, UID 10001, read-only rootfs friendly; digests pinned |
 | `charts/<name>/` | Deployment (+ `migrate` init container), Service (`http`), Ingress (traefik, cert-manager `forge-local-ca`, TLS), HPA, ServiceMonitor, CloudNativePG `Cluster` `<name>-db`; `forge-ca` mounted for `NODE_EXTRA_CA_CERTS` |
-| `.github/workflows/ci.yml` | Only calls `MohitSG96/forge/.github/workflows/reusable-service-ci.yml@ci-v1` |
+| `.github/workflows/ci.yml` | Only calls `MohitSG96/forge/.github/workflows/reusable-service-ci.yml@ci-v1.1` |
 | `catalog-info.yaml` | Component + API `<name>-api` (definition from the committed `openapi.json`) |
 | `docs/`, `mkdocs.yml` | TechDocs |
 | `package.json`, `pnpm-lock.yaml` | pnpm 12 (pinned via `packageManager`), exact dependency versions, committed lockfile |
@@ -24,16 +24,18 @@ NestJS-specific: a global `AuthGuard` (every route needs a token unless `@Public
 the built-in `StandardSchemaValidationPipe` with zod schemas (`@Body({ schema })`), `@nestjs/swagger`
 for the OpenAPI document, `nestjs-pino` for logs, and Vitest with `unplugin-swc` (decorator metadata).
 
-**GitOps pull request** to `dev-forge-tiger/forge-gitops` (branch `add-<name>-dev`) adding
-`dev/<name>/config.yaml` and `dev/<name>/values.yaml` (image tag `pending` until CI's first
-build on `main`), which the `services` ApplicationSet turns into Argo CD app `<name>-dev` in
-namespace `<team>-dev`.
+**Keycloak client** `<name>` (`forge:keycloak:create-client`): public client with PKCE, client
+roles `<name>:read` and `<name>:write` mapped to the owning team's group.
+
+**GitOps pull request** (`forge:gitops:add-app`) to `dev-forge-tiger/forge-gitops` (branch
+`add-<name>-dev`) adding `dev/<name>/config.yaml` and `dev/<name>/values.yaml` (image tag
+`pending` until CI's first build on `main`), which the `services` ApplicationSet turns into
+Argo CD app `<name>-dev` in namespace `<team>-dev`.
+
+**Grafana dashboard** `<name> (RED)` (`forge:grafana:create-dashboard`) in folder `Services`.
 
 **Catalog registration** of `catalog-info.yaml`.
 
-Not yet (week 4): Keycloak client and roles (`forge:keycloak:create-client`), Grafana dashboard
-(`forge:grafana:create-dashboard`). Until then the `<name>` client and its roles must exist in
-realm `forge` for `/items` to accept tokens.
 
 ## Parameters
 
@@ -48,16 +50,16 @@ realm `forge` for `/items` to accept tokens.
 ## How to test it
 
 With the portal backend running locally (`cd portal && GITHUB_TOKEN=placeholder yarn workspace
-backend start`; the placeholder is only needed because the pull-request action builds its client
-before honouring dry-run):
+backend start`): the Keycloak, GitOps and Grafana steps only log what they would do, including
+the GitOps `values.yaml`):
 
 ```sh
 node scripts/render-template.mjs templates/nestjs-service /tmp/out my-svc   # scaffolder dry-run API
-cd /tmp/out && mv gitops /tmp/out-gitops      # the GitOps entry is not part of the service repo
+cd /tmp/out
 pnpm install --frozen-lockfile && pnpm lint && pnpm test && pnpm build
 docker build .
 helm lint charts/my-svc
-helm template my-svc charts/my-svc -f /tmp/out-gitops/dev/my-svc/values.yaml \
+helm template my-svc charts/my-svc --set ingress.host=my-svc.dev.forge.localtest.me \
   | kubeconform -strict -summary -schema-location default \
     -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
 ```
@@ -65,8 +67,8 @@ helm template my-svc charts/my-svc -f /tmp/out-gitops/dev/my-svc/values.yaml \
 ## Maintaining
 
 - Files shared with `express-service` must stay byte-identical (chart, Dockerfile, CI caller,
-  `src/{config,logger,metrics,service}.ts`, `src/auth/jwt.ts`, `src/items/schema.ts`, `prisma/`,
-  `gitops/`). Check with `diff -r` before merging a contract change.
+  `src/{config,logger,metrics,service}.ts`, `src/auth/jwt.ts`, `src/items/schema.ts`, `prisma/`)
+  and `template.yaml` steps. Check with `diff -r` before merging a contract change.
 - `pnpm-lock.yaml` and `openapi.json` are generated from a render: render, run `pnpm install`
   (and `pnpm openapi`), copy them back; in `openapi.json` put `${{ values.name }}` and
   `${{ values.description | dump }}` back into `info`. The lockfile and `charts/*/templates/**`

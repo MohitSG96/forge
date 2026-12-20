@@ -86,33 +86,33 @@ spec:
         protectDefaultBranch: true
         requiredApprovingReviewCount: 0
 
-    - id: fetch-gitops
-      name: Generate the GitOps entry
-      action: fetch:template
+    - id: keycloak
+      name: Create the Keycloak client
+      action: forge:keycloak:create-client
       input:
-        url: ./gitops
-        targetPath: gitops
-        values:
-          name: ${{ parameters.name }}
-          team: ${{ parameters.owner | parseEntityRef | pick('name') }}
-          repoOwner: ${{ (parameters.repoUrl | parseRepoUrl).owner }}
-          repoName: ${{ (parameters.repoUrl | parseRepoUrl).repo }}
-          domain: forge.localtest.me
+        name: ${{ parameters.name }}
+        team: ${{ parameters.owner | parseEntityRef | pick('name') }}
+        redirectBaseUrl: https://${{ parameters.name }}.dev.forge.localtest.me
 
-    - id: gitops-pr
-      name: Open the GitOps pull request
-      action: publish:github:pull-request
+    - id: gitops
+      name: Add the service to dev (GitOps pull request)
+      action: forge:gitops:add-app
       input:
-        repoUrl: github.com?owner=dev-forge-tiger&repo=forge-gitops
-        branchName: add-${{ parameters.name }}-dev
-        sourcePath: gitops
-        title: Add ${{ parameters.name }} to dev
-        description: |
-          Deploys `${{ parameters.name }}` to the `dev` environment (namespace
-          `${{ parameters.owner | parseEntityRef | pick('name') }}-dev`), created from the
-          `express-service` golden path. The image tag stays `pending` until the service's
-          first CI run on `main` bumps it.
-        update: true
+        name: ${{ parameters.name }}
+        team: ${{ parameters.owner | parseEntityRef | pick('name') }}
+        env: dev
+        repoUrl: ${{ parameters.repoUrl }}
+        values:
+          oidc:
+            issuerUrl: ${{ steps.keycloak.output.issuerUrl }}
+            audience: ${{ steps.keycloak.output.clientId }}
+
+    - id: dashboard
+      name: Create the Grafana dashboard
+      action: forge:grafana:create-dashboard
+      input:
+        name: ${{ parameters.name }}
+        namespace: ${{ parameters.owner | parseEntityRef | pick('name') }}-dev
 
     - id: register
       name: Register in the catalog
@@ -126,7 +126,11 @@ spec:
       - title: Repository
         url: ${{ steps.publish.output.remoteUrl }}
       - title: GitOps pull request
-        url: ${{ steps['gitops-pr'].output.remoteUrl }}
+        if: ${{ steps.gitops.output.pullRequestUrl }}
+        url: ${{ steps.gitops.output.pullRequestUrl }}
+      - title: Grafana dashboard
+        icon: dashboard
+        url: ${{ steps.dashboard.output.dashboardUrl }}
       - title: Open in catalog
         icon: catalog
         entityRef: ${{ steps.register.output.entityRef }}

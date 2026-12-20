@@ -19,6 +19,8 @@ backend.add(import('@backstage/plugin-scaffolder-backend-module-github'));
 backend.add(
   import('@backstage/plugin-scaffolder-backend-module-notifications'),
 );
+// Forge actions: forge:keycloak:create-client, forge:grafana:create-dashboard, forge:gitops:add-app
+backend.add(import('@internal/plugin-scaffolder-backend-module-forge-actions'));
 
 // techdocs plugin
 backend.add(import('@backstage/plugin-techdocs-backend'));

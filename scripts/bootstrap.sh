@@ -111,11 +111,16 @@ ensure_secret monitoring grafana-admin generic grafana-admin \
   --from-literal=admin-user=admin --from-literal=admin-password="$(rand)"
 # Keycloak realm secrets: demo user + one client secret per OIDC client (realm import placeholders)
 ensure_keys keycloak forge-realm-secrets demo-user-password \
-  portal-client-secret argocd-client-secret grafana-client-secret
+  portal-client-secret argocd-client-secret grafana-client-secret scaffolder-client-secret
 # ...copied into each consuming app's namespace
 ensure_keys portal portal-secrets auth-session-secret
 k -n portal patch secret portal-secrets --type merge -p "{\"stringData\":{\"keycloak-client-secret\":\"$(secret_value keycloak forge-realm-secrets portal-client-secret)\"}}" >/dev/null
 echo "  secret portal/portal-secrets: keycloak-client-secret synced"
+# forge-scaffolder service account for forge:keycloak:create-client (ADR 0008)
+k -n portal patch secret portal-secrets --type merge --patch-file /dev/stdin >/dev/null <<JSON
+{"stringData":{"keycloak-scaffolder-client-secret":"$(secret_value keycloak forge-realm-secrets scaffolder-client-secret)"}}
+JSON
+echo "  secret portal/portal-secrets: keycloak-scaffolder-client-secret synced"
 copy_secret argocd argocd-oidc "clientSecret=$(secret_value keycloak forge-realm-secrets argocd-client-secret)" \
   -- app.kubernetes.io/part-of=argocd
 copy_secret monitoring grafana-oidc \
@@ -248,7 +253,7 @@ if (( FORGE_WAIT > 0 )); then
     count=$(grep -c . <<<"$status" || true)
     # Only trust the result once the root app has rendered the requested commit.
     root_sha=$(k -n argocd get applications.argoproj.io platform -o jsonpath='{.status.sync.revision}' 2>/dev/null || true)
-    if [[ -n $want_sha && $root_sha != "$want_sha" ]]; then pending="platform(revision ${root_sha:0:7}, want ${want_sha:0:7})"; fi
+    if [[ -n $want_sha && $root_sha != "$want_sha" ]]; then pending="platform rev:${root_sha:0:7} want:${want_sha:0:7}"; fi
     if [[ -z $pending && $count -gt 1 ]]; then echo "  all $count applications Synced/Healthy"; break; fi
     if [[ $pending != "$last" ]]; then
       echo "  [$(date +%T)] waiting on: $(awk '{printf "%s(%s/%s) ", $1, $2, $3}' <<<"$pending")"
@@ -260,6 +265,76 @@ if (( FORGE_WAIT > 0 )); then
     fi
     sleep 10
   done
+fi
+
+# Keycloak fine-grained admin permissions (FGAP v2) for forge-scaffolder (ADR 0008): view and
+# manage groups and map client roles, so forge:keycloak:create-client can grant a service's
+# roles to its team without the realm-wide manage-users role. The realm import cannot express
+# FGAP v2, so this step uses the Admin API with the initial admin, idempotently.
+if (( FORGE_WAIT > 0 )); then
+  log "Keycloak admin permissions for forge-scaffolder"
+  kc_url="https://keycloak.$FORGE_DOMAIN"
+  kc_admin_token=$(curl -fsS --retry 5 --retry-all-errors --cacert "$CA_DIR/ca.crt" -K - \
+    "$kc_url/realms/master/protocol/openid-connect/token" <<<"data = \"grant_type=password&client_id=admin-cli&username=$(secret_value keycloak keycloak-initial-admin username)&password=$(secret_value keycloak keycloak-initial-admin password)\"" \
+    | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+  kc() { curl -fsS --cacert "$CA_DIR/ca.crt" -K - -H 'Content-Type: application/json' "$@" <<<"header = \"Authorization: Bearer $kc_admin_token\""; }
+  kc_realm="$kc_url/admin/realms/forge"
+  jfield() { python3 -c "import json,sys; d=json.load(sys.stdin); print(next((x[\"$1\"] for x in (d if isinstance(d, list) else [d]) if x.get(\"clientId\", x.get(\"name\")) == \"$2\"), \"\"))"; }
+  if [[ $(kc "$kc_realm" | python3 -c 'import json,sys; print(json.load(sys.stdin).get("adminPermissionsEnabled", False))') != True ]]; then
+    kc -X PUT "$kc_realm" -d '{"adminPermissionsEnabled":true}'
+    echo "  admin permissions enabled on realm forge"
+  fi
+  ap=$(kc "$kc_realm/clients?clientId=admin-permissions" | jfield id admin-permissions)
+  sc=$(kc "$kc_realm/clients?clientId=forge-scaffolder" | jfield id forge-scaffolder)
+  authz="$kc_realm/clients/$ap/authz/resource-server"
+  if [[ -z $(kc "$authz/policy?name=forge-scaffolder&exact=true" | jfield id forge-scaffolder) ]]; then
+    kc -X POST "$authz/policy/client" -o /dev/null \
+      -d "{\"name\":\"forge-scaffolder\",\"logic\":\"POSITIVE\",\"clients\":[\"$sc\"]}"
+    echo "  policy forge-scaffolder created"
+  fi
+  for perm in "forge-scaffolder-groups Groups view,manage" "forge-scaffolder-clients Clients map-roles"; do
+    read -r pname ptype pscopes <<<"$perm"
+    if [[ -z $(kc "$authz/permission?name=$pname&exact=true" | jfield id "$pname") ]]; then
+      kc -X POST "$authz/permission/scope" -o /dev/null -d "$(python3 -c 'import json,sys; print(json.dumps({"name":sys.argv[1],"resourceType":sys.argv[2],"scopes":sys.argv[3].split(","),"policies":["forge-scaffolder"]}))' "$pname" "$ptype" "$pscopes")"
+      echo "  permission $pname ($ptype: $pscopes) created"
+    fi
+  done
+  unset kc_admin_token
+  echo "  forge-scaffolder may manage groups and map client roles"
+fi
+
+# Grafana service account for forge:grafana:create-dashboard (ADR 0008). Grafana has no
+# declarative service accounts, so this step makes one through the API, idempotently: a token
+# that still works is kept, otherwise a new one replaces it. Needs Grafana up (after the wait).
+if (( FORGE_WAIT > 0 )); then
+  log "Grafana service account forge-scaffolder"
+  g_url="https://grafana.$FORGE_DOMAIN"
+  g_auth="$(secret_value monitoring grafana-admin admin-user):$(secret_value monitoring grafana-admin admin-password)"
+  gcurl() { curl -fsS --retry 5 --retry-all-errors --cacert "$CA_DIR/ca.crt" -K - "$@" <<<"user = \"$g_auth\""; }
+  token=$(secret_value portal portal-secrets grafana-scaffolder-token)
+  if [[ -n $token ]] && curl -fsS -o /dev/null --cacert "$CA_DIR/ca.crt" -K - "$g_url/api/search?limit=1" \
+      <<<"header = \"Authorization: Bearer $token\"" 2>/dev/null; then
+    echo "  token in portal/portal-secrets still valid"
+  else
+    sa_id=$(gcurl "$g_url/api/serviceaccounts/search?query=forge-scaffolder" \
+      | python3 -c 'import json,sys; print(next((a["id"] for a in json.load(sys.stdin)["serviceAccounts"] if a["name"] == "forge-scaffolder"), ""))')
+    if [[ -z $sa_id ]]; then
+      sa_id=$(gcurl -X POST -H 'Content-Type: application/json' "$g_url/api/serviceaccounts" \
+        -d '{"name":"forge-scaffolder","role":"Editor"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["id"])')
+      echo "  created service account (id $sa_id)"
+    fi
+    token=$(gcurl -X POST -H 'Content-Type: application/json' "$g_url/api/serviceaccounts/$sa_id/tokens" \
+      -d "{\"name\":\"portal-$(date +%Y%m%d%H%M%S)\"}" | python3 -c 'import json,sys; print(json.load(sys.stdin)["key"])')
+    k -n portal patch secret portal-secrets --type merge --patch-file /dev/stdin >/dev/null <<JSON
+{"stringData":{"grafana-scaffolder-token":"$token"}}
+JSON
+    unset token
+    echo "  new token stored in portal/portal-secrets"
+    if k -n portal get deployment forge-portal >/dev/null 2>&1; then
+      k -n portal rollout restart deployment forge-portal >/dev/null
+      echo "  deployment portal/forge-portal restarted to load it"
+    fi
+  fi
 fi
 
 cat <<EOF
