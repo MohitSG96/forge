@@ -17,7 +17,11 @@ spec:
       namespace: "*-dev"
     - server: https://kubernetes.default.svc
       namespace: "*-prod"
-  # Only namespaces (CreateNamespace) at cluster scope; no CRDs, RBAC or webhooks.
+  # Only namespaces (CreateNamespace) at cluster scope; no CRDs, RBAC or webhooks. Every
+  # namespaced kind except those blacklisted below is allowed, which covers the Argo Rollouts
+  # Rollout (and AnalysisTemplate, if a chart ships its own) of ADR 0012; AnalysisRuns are
+  # created by the Rollouts controller, not by Argo CD. The ClusterAnalysisTemplate
+  # forge-http-health is cluster-scoped and stays platform-owned (rollout-analysis app).
   clusterResourceWhitelist:
     - group: ""
       kind: Namespace

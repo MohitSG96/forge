@@ -1,0 +1,134 @@
+# Cosign keyless signature check for service images (ADR 0011).
+#
+# Kyverno 1.20 only executes the policies.kyverno.io CEL kinds, so this is an
+# ImageValidatingPolicy (the successor of a ClusterPolicy verifyImages rule). Two policies,
+# because validationActions is per policy:
+#   forge-verify-images-prod  *-prod namespaces  Deny  (unsigned images are rejected)
+#   forge-verify-images-dev   *-dev namespaces   Audit (policy reports only)
+#
+# No drift for Argo CD: both policies match Pods only, autogen is off (controllers: []), so
+# Kyverno never evaluates or touches the Deployments/Rollouts that Argo CD owns, and
+# mutateDigest is false, so Pods are not rewritten either. Image tags stay tags
+# (verifyDigest: false): CI deploys by git-SHA tag and signs that tag's digest.
+#
+# Registry credentials: Secret kyverno/ghcr-pull (scripts/bootstrap.sh). Without a token it
+# holds no credentials and only public images can be checked.
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: forge-verify-images-prod
+  annotations:
+    policies.kyverno.io/title: Signed service images (prod)
+    policies.kyverno.io/description: >-
+      Rejects Pods in *-prod namespaces whose ghcr.io/dev-forge-tiger images are not signed
+      by the Forge reusable CI workflow (Cosign keyless, ADR 0011).
+spec:
+  validationActions: [Deny]
+  # A verification error (registry or Rekor unreachable) rejects the Pod too: enforce means
+  # nothing unverified reaches prod. The webhook only sees Pods in *-prod namespaces.
+  failurePolicy: Fail
+  webhookConfiguration:
+    timeoutSeconds: 20
+  evaluation:
+    admission:
+      enabled: true
+    # Re-verifying every running Pod each scan interval only costs registry calls; admission
+    # is where the decision matters.
+    background:
+      enabled: false
+  autogen:
+    podControllers:
+      controllers: []
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  matchConditions:
+    - name: prod-namespace
+      expression: request.namespace.endsWith('-prod')
+  matchImageReferences:
+    - glob: ghcr.io/dev-forge-tiger/*
+  credentials:
+    secrets: [ghcr-pull]
+  validationConfigurations:
+    mutateDigest: false
+    verifyDigest: false
+    required: true
+  attestors:
+    - name: forge
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subjectRegExp: '^https://github\.com/MohitSG96/forge/\.github/workflows/reusable-service-ci\.yml@refs/tags/ci-v[0-9]+.*$'
+        ctlog:
+          url: https://rekor.sigstore.dev
+  validations:
+    # Only images from the service org are checked; other images in the Pod (for example the
+    # CloudNativePG database image) are out of scope.
+    - expression: >-
+        (images.containers + images.initContainers + images.ephemeralContainers)
+        .filter(image, image.startsWith('ghcr.io/dev-forge-tiger/'))
+        .all(image, verifyImageSignatures(image, [attestors.forge]) > 0)
+      message: >-
+        image from ghcr.io/dev-forge-tiger is not signed by the Forge reusable CI workflow
+        (reusable-service-ci.yml@ci-v*); build it with the ci-v2 caller on main
+---
+apiVersion: policies.kyverno.io/v1
+kind: ImageValidatingPolicy
+metadata:
+  name: forge-verify-images-dev
+  annotations:
+    policies.kyverno.io/title: Signed service images (dev, audit)
+    policies.kyverno.io/description: >-
+      Reports Pods in *-dev namespaces whose ghcr.io/dev-forge-tiger images are not signed by
+      the Forge reusable CI workflow. Never blocks, so a service runs before its first signed build.
+spec:
+  validationActions: [Audit]
+  failurePolicy: Ignore
+  webhookConfiguration:
+    timeoutSeconds: 20
+  evaluation:
+    admission:
+      enabled: true
+    background:
+      enabled: false
+  autogen:
+    podControllers:
+      controllers: []
+  matchConstraints:
+    resourceRules:
+      - apiGroups: [""]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [pods]
+  matchConditions:
+    - name: dev-namespace
+      expression: request.namespace.endsWith('-dev')
+  matchImageReferences:
+    - glob: ghcr.io/dev-forge-tiger/*
+  credentials:
+    secrets: [ghcr-pull]
+  validationConfigurations:
+    mutateDigest: false
+    verifyDigest: false
+    required: true
+  attestors:
+    - name: forge
+      cosign:
+        keyless:
+          identities:
+            - issuer: https://token.actions.githubusercontent.com
+              subjectRegExp: '^https://github\.com/MohitSG96/forge/\.github/workflows/reusable-service-ci\.yml@refs/tags/ci-v[0-9]+.*$'
+        ctlog:
+          url: https://rekor.sigstore.dev
+  validations:
+    - expression: >-
+        (images.containers + images.initContainers + images.ephemeralContainers)
+        .filter(image, image.startsWith('ghcr.io/dev-forge-tiger/'))
+        .all(image, verifyImageSignatures(image, [attestors.forge]) > 0)
+      message: >-
+        image from ghcr.io/dev-forge-tiger is not signed by the Forge reusable CI workflow
+        (reusable-service-ci.yml@ci-v*); it would be rejected in prod

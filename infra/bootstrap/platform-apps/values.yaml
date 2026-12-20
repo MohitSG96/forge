@@ -13,6 +13,8 @@ versions:
   certManager: v1.21.3
   trustManager: v0.26.0
   metricsServer: 3.14.0
+  kyverno: 3.10.0 # app v1.20.0 (CEL policy types only; ADR 0011)
+  argoRollouts: 2.44.1 # app v1.11.0 (ADR 0012)
   cloudnativePg: 0.30.0
   keycloakOperator: 26.8.3
   kubePrometheusStack: 96.5.0
