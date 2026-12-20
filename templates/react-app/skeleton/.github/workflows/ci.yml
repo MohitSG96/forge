@@ -1,16 +1,17 @@
 # Calls the platform pipeline: lint, test, build, Trivy scan; on main also push to GHCR, Syft SBOM,
 # Cosign keyless signature and the image tag bump in dev-forge-tiger/forge-gitops (ADR 0011).
+# On release/* branches: the same signed image without the dev deploy, for promote.yml (ADR 0013).
 # Keep this file a thin caller.
 name: ci
 
 on:
   push:
-    branches: [main]
+    branches: [main, 'release/**']
   pull_request:
 
 jobs:
   ci:
-    uses: MohitSG96/forge/.github/workflows/reusable-service-ci.yml@ci-v2.1
+    uses: MohitSG96/forge/.github/workflows/reusable-service-ci.yml@ci-v2.2
     with:
       service-name: ${{ values.name }}
       language: node

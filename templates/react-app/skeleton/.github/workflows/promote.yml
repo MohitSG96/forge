@@ -1,23 +1,27 @@
 # Opens (or updates) the pull request that promotes this service to prod in
 # dev-forge-tiger/forge-gitops (ADR 0012). Merging that pull request is the release.
-# Run it from the Actions tab: "promote" > Run workflow.
+# Run it from the Actions tab ("promote" > Run workflow) with a git tag (v1.4.0), a branch
+# (release/1.4) or a commit; empty promotes what runs in dev. Publishing a GitHub release runs it
+# for the release's tag (ADR 0013). Only images built and signed on main or release/* qualify.
 name: promote
 
 on:
   workflow_dispatch:
     inputs:
-      tag:
-        description: Image tag (git SHA) to promote; empty = the tag running in dev
+      ref:
+        description: Git tag, branch or commit to promote; empty = the version running in dev
         required: false
         type: string
         default: ""
+  release:
+    types: [published]
 
 jobs:
   promote:
-    uses: MohitSG96/forge/.github/workflows/reusable-promote.yml@ci-v2.1
+    uses: MohitSG96/forge/.github/workflows/reusable-promote.yml@ci-v2.2
     with:
       service-name: ${{ values.name }}
-      tag: ${{ '${{' }} inputs.tag }}
+      ref: ${{ '${{' }} inputs.ref || github.event.release.tag_name }}
       gitops-repo: dev-forge-tiger/forge-gitops
       domain: ${{ values.domain }}
     secrets:

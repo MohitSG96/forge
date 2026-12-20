@@ -1,5 +1,6 @@
-# The one pipeline every generated service calls (v2: v1 plus Trivy, Syft, Cosign; ADR 0011).
-# Callers pin a tag:  uses: MohitSG96/forge/.github/workflows/reusable-service-ci.yml@ci-v2.1
+# The one pipeline every generated service calls (v2: v1 plus Trivy, Syft, Cosign; ADR 0011;
+# v2.2: release branches, ADR 0013).
+# Callers pin a tag:  uses: MohitSG96/forge/.github/workflows/reusable-service-ci.yml@ci-v2.2
 # and grant         permissions: { contents: read, packages: write, id-token: write }
 #
 # Every run:     lint, test, build, image build, Trivy scan of that image. The scan fails the run
@@ -10,6 +11,12 @@
 #                and the SBOM as a Cosign attestation (--type spdxjson). Then image.tag = <sha> in the
 #                GitOps repo (<env>/<service>/values.yaml); if that file is not on main yet (the
 #                template's GitOps PR is still open), the PR branch gets the tag instead.
+# Push to a release branch (input release-branches, default release/*; the caller's `on: push`
+#                must list them too): the same push, SBOM and signature, but no GitOps bump: dev
+#                keeps following main, and the image reaches prod through reusable-promote.yml.
+# Tags are immutable: if ghcr.io/<owner>/<service>:<sha> already exists (a commit on both main and
+#                a release branch, or a re-run), it is not rebuilt or overwritten; the existing
+#                digest is signed again for this run's branch.
 #
 # Signing identity (what cosign verify and the Kyverno policy match, ADR 0011):
 #   issuer  https://token.actions.githubusercontent.com
@@ -60,6 +67,11 @@ on:
         required: false
         type: boolean
         default: true
+      release-branches:
+        description: Space-separated branch globs (bash patterns) whose pushes publish a signed image without a GitOps bump; empty = default branch only
+        required: false
+        type: string
+        default: release/*
     secrets:
       FORGE_APP_CLIENT_ID:
         description: Client ID of the GitHub App that may write to the GitOps repo
@@ -154,7 +166,8 @@ jobs:
       image: ${{ steps.meta.outputs.image }}
       tag: ${{ steps.meta.outputs.tag }}
       pushed: ${{ steps.meta.outputs.push }}
-      digest: ${{ steps.push.outputs.digest }}
+      deploy: ${{ steps.meta.outputs.deploy }}
+      digest: ${{ steps.digest.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -164,12 +177,32 @@ jobs:
         env:
           OWNER: ${{ github.repository_owner }}
           SERVICE: ${{ inputs.service-name }}
-          PUSH: ${{ github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) }}
+          EVENT: ${{ github.event_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+          RELEASE_BRANCHES: ${{ inputs.release-branches }}
         run: |
+          set -euo pipefail
+          # Publish on a push to the default branch or a release branch; deploy to dev only from
+          # the default branch (ADR 0013).
+          push=false deploy=false
+          if [[ $EVENT == push && $GITHUB_REF == refs/heads/* ]]; then
+            branch=${GITHUB_REF#refs/heads/}
+            if [[ $branch == "$DEFAULT_BRANCH" ]]; then
+              push=true deploy=true
+            else
+              read -ra patterns <<<"$RELEASE_BRANCHES"
+              for pattern in "${patterns[@]}"; do
+                # shellcheck disable=SC2053 # the pattern is a glob on purpose
+                [[ $branch == $pattern ]] && push=true && break
+              done
+            fi
+            $push && ! $deploy && echo "::notice::release branch ${branch}: publishing a signed image, no dev deploy"
+          fi
           {
             echo "image=ghcr.io/${OWNER,,}/${SERVICE}"
             echo "tag=${GITHUB_SHA}"
-            echo "push=${PUSH}"
+            echo "push=${push}"
+            echo "deploy=${deploy}"
             echo "date=$(date -u +%Y-%m-%d)"
           } >> "$GITHUB_OUTPUT"
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
@@ -268,7 +301,8 @@ jobs:
           fi
           echo "No ${FAIL_ON} vulnerabilities"
 
-      # 3. Main only: push the scanned image (layers come from the builder cache).
+      # 3. Default or release branch only: push the scanned image (layers come from the builder
+      #    cache), unless this commit's tag already exists: tags are never overwritten.
       - if: steps.meta.outputs.push == 'true'
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
@@ -276,6 +310,17 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
       - if: steps.meta.outputs.push == 'true'
+        id: existing
+        name: Look for an existing image
+        env:
+          IMAGE_REF: ${{ steps.meta.outputs.image }}:${{ steps.meta.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if digest=$(docker buildx imagetools inspect "$IMAGE_REF" --format '{{json .Manifest}}' 2>/dev/null | jq -er .digest); then
+            echo "::notice::${IMAGE_REF} already exists (${digest}); not overwriting it"
+            echo "digest=${digest}" >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.meta.outputs.push == 'true' && steps.existing.outputs.digest == ''
         id: push
         name: Push
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -290,6 +335,13 @@ jobs:
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
           cache-from: type=gha
+      - if: steps.meta.outputs.push == 'true'
+        id: digest
+        name: Image digest
+        env:
+          EXISTING: ${{ steps.existing.outputs.digest }}
+          PUSHED: ${{ steps.push.outputs.digest }}
+        run: echo "digest=${EXISTING:-$PUSHED}" >> "$GITHUB_OUTPUT"
 
   sign:
     name: SBOM, Cosign signature and attestation
@@ -359,7 +411,7 @@ jobs:
   gitops:
     name: Bump image tag in GitOps
     needs: [image, sign]
-    if: needs.image.outputs.pushed == 'true' && needs.sign.result == 'success'
+    if: needs.image.outputs.deploy == 'true' && needs.sign.result == 'success'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions: {}
