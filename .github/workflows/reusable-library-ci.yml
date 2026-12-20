@@ -1,0 +1,163 @@
+# The pipeline every generated TypeScript library calls (ADR 0010). Versioned separately from the
+# service pipeline. Callers pin a tag:
+#   uses: MohitSG96/forge/.github/workflows/reusable-library-ci.yml@lib-v1
+# and grant  permissions: { contents: write, packages: write }
+#
+# Every run:     check the library contract (below), pnpm install --frozen-lockfile, lint, test, build.
+# Push to main:  semantic-release (Conventional Commits): next version, git tag v<version>, GitHub
+#                release whose notes are the changelog, npm publish to GitHub Packages
+#                (https://npm.pkg.github.com) with this run's GITHUB_TOKEN. Nothing is committed
+#                back to main, so branch protection on main stays intact.
+#
+# Library contract (checked by the "Check the library contract" step):
+#   package.json  name "@<owner>/<name>"; publishConfig.registry "https://npm.pkg.github.com";
+#                 repository pointing at the repo; scripts lint, test, build; packageManager pnpm;
+#                 devDependencies semantic-release (and the plugins/presets .releaserc.json names).
+#   .releaserc.json  configures "@semantic-release/github" with successCommentCondition: false and
+#                 failCommentCondition: false (so the job needs no issues / pull-requests
+#                 permission) and does not use "@semantic-release/git".
+#   .npmrc        "@<owner>:registry=https://npm.pkg.github.com" (no token; CI adds the auth line).
+name: reusable-library-ci
+
+on:
+  workflow_call:
+    inputs:
+      node-version:
+        description: Node.js version for install, lint, test and build
+        required: false
+        type: string
+        default: "22"
+      release-node-version:
+        description: Node.js version for the release job (semantic-release 26 needs Node >= 26.13)
+        required: false
+        type: string
+        default: "26"
+    outputs:
+      version:
+        description: Version published by this run (e.g. 1.4.0); empty when nothing was released
+        value: ${{ jobs.release.outputs.version }}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lib-ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  verify:
+    name: Lint, test, build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: read   # install @<owner>/* dependencies from GitHub Packages
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check the library contract
+        env:
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          fail() { echo "::error::$1"; failed=1; }
+          failed=0
+          [[ -f package.json ]] || { echo "::error::package.json not found"; exit 1; }
+          scope="@${OWNER,,}/"
+          name=$(jq -r '.name // ""' package.json)
+          [[ $name == "$scope"* ]] || fail "package.json name must be ${scope}<name>, got '${name}'"
+          registry=$(jq -r '.publishConfig.registry // ""' package.json)
+          [[ ${registry%/} == https://npm.pkg.github.com ]] || fail 'package.json publishConfig.registry must be https://npm.pkg.github.com'
+          [[ $(jq -r '.private // false' package.json) == false ]] || fail 'package.json must not set "private": true'
+          jq -e '.repository' package.json > /dev/null || fail 'package.json needs a "repository" field'
+          [[ $(jq -r '.packageManager // ""' package.json) == pnpm@* ]] || fail 'package.json packageManager must pin pnpm'
+          for s in lint test build; do
+            jq -e --arg s "$s" '.scripts[$s]' package.json > /dev/null || fail "package.json needs a \"${s}\" script"
+          done
+          jq -e '.devDependencies["semantic-release"]' package.json > /dev/null || fail 'semantic-release must be a devDependency'
+          if [[ ! -f .releaserc.json ]]; then
+            fail '.releaserc.json not found'
+          else
+            jq -e '.plugins | any(.[]; type == "array" and .[0] == "@semantic-release/github"
+                   and .[1].successCommentCondition == false and .[1].failCommentCondition == false)' \
+              .releaserc.json > /dev/null \
+              || fail '.releaserc.json must configure ["@semantic-release/github", {"successCommentCondition": false, "failCommentCondition": false}]'
+            if jq -e '.plugins | any(.[]; (if type == "array" then .[0] else . end) == "@semantic-release/git")' .releaserc.json > /dev/null; then
+              fail '.releaserc.json must not use @semantic-release/git (main is protected; the changelog is the GitHub release)'
+            fi
+          fi
+          grep -qsxF "@${OWNER,,}:registry=https://npm.pkg.github.com" .npmrc \
+            || fail ".npmrc must contain @${OWNER,,}:registry=https://npm.pkg.github.com"
+          exit "$failed"
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.node-version }}
+      - name: Registry auth
+        run: |
+          # Literal ${NODE_AUTH_TOKEN}: npm and pnpm expand it when they read ~/.npmrc.
+          # shellcheck disable=SC2016
+          echo '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' >> "$HOME/.npmrc"
+      - name: Install, lint, test, build
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm lint
+          pnpm test
+          pnpm build
+
+  release:
+    name: Release (semantic-release)
+    needs: verify
+    if: github.event_name == 'push' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: write   # git tag and GitHub release
+      packages: write   # npm publish to GitHub Packages
+    concurrency:
+      group: lib-release-${{ github.repository }}
+      cancel-in-progress: false
+    outputs:
+      version: ${{ steps.release.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # semantic-release reads every tag and commit since the last release
+          persist-credentials: false
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          cache: true
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ inputs.release-node-version }}
+      - name: Registry auth
+        run: |
+          # shellcheck disable=SC2016
+          echo '//npm.pkg.github.com/:_authToken=${NODE_AUTH_TOKEN}' >> "$HOME/.npmrc"
+      - name: Install, build
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm build
+      - id: release
+        name: semantic-release
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NPM_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          pnpm exec semantic-release
+          version=$(git tag --points-at HEAD --list 'v*' | sed -n 's/^v//p' | head -1)
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
+          if [[ -n $version ]]; then
+            echo "### Released \`$(jq -r .name package.json)@${version}\` to GitHub Packages" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "No release: no feat/fix/breaking commits since the last tag" >> "$GITHUB_STEP_SUMMARY"
+          fi
