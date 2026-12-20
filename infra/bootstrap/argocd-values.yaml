@@ -1,0 +1,59 @@
+# Helm values for the one-time Argo CD install done by scripts/bootstrap.sh
+# (chart argo/argo-cd, version pinned in that script). global.domain is passed by the script.
+# Everything else on the cluster is installed by Argo CD from infra/bootstrap/platform-apps.
+
+dex:
+  enabled: false # SSO comes from Keycloak OIDC in week 2
+
+notifications:
+  enabled: false
+
+configs:
+  params:
+    server.insecure: true # TLS terminates at Traefik
+  cm:
+    timeout.reconciliation: 60s
+    # Argo CD does not assess the health of Application resources by default. Without this,
+    # sync waves in the app-of-apps would not wait for the previous wave's apps to be healthy.
+    resource.customizations.health.argoproj.io_Application: |
+      hs = {}
+      hs.status = "Progressing"
+      hs.message = ""
+      if obj.status ~= nil and obj.status.health ~= nil then
+        hs.status = obj.status.health.status
+        if obj.status.health.message ~= nil then
+          hs.message = obj.status.health.message
+        end
+      end
+      return hs
+
+server:
+  ingress:
+    enabled: true
+    ingressClassName: traefik
+    annotations:
+      cert-manager.io/cluster-issuer: forge-local-ca
+    tls: true
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 512Mi }
+
+controller:
+  resources:
+    requests: { cpu: 250m, memory: 512Mi }
+    limits: { memory: 1536Mi }
+
+repoServer:
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 1Gi }
+
+applicationSet:
+  resources:
+    requests: { cpu: 25m, memory: 64Mi }
+    limits: { memory: 256Mi }
+
+redis:
+  resources:
+    requests: { cpu: 25m, memory: 64Mi }
+    limits: { memory: 256Mi }

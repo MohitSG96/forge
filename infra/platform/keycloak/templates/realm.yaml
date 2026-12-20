@@ -1,0 +1,39 @@
+# The "forge" realm. Imported once when it does not exist yet (the operator never updates
+# an existing realm). Secrets come from placeholders, never from git: scripts/bootstrap.sh
+# creates "forge-realm-secrets". OIDC clients for the portal, Argo CD and Grafana: week 2.
+apiVersion: k8s.keycloak.org/v2beta1
+kind: KeycloakRealmImport
+metadata:
+  name: forge
+  annotations:
+    argocd.argoproj.io/sync-wave: "2"
+spec:
+  keycloakCRName: keycloak
+  placeholders:
+    DEMO_USER_PASSWORD:
+      secret:
+        name: forge-realm-secrets
+        key: demo-user-password
+  realm:
+    realm: forge
+    displayName: Forge
+    enabled: true
+    sslRequired: external
+    registrationAllowed: false
+    loginWithEmailAllowed: true
+    groups:
+      - name: platform
+      - name: team-orders
+    users:
+      - username: demo
+        email: demo@{{ .Values.domain }}
+        firstName: Demo
+        lastName: Developer
+        enabled: true
+        emailVerified: true
+        groups:
+          - /platform
+        credentials:
+          - type: password
+            value: ${DEMO_USER_PASSWORD}
+            temporary: false

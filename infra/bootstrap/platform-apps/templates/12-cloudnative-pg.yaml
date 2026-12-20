@@ -1,0 +1,19 @@
+# Wave 0: PostgreSQL operator. Keycloak (and the portal in week 2) get their databases from it.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+{{ include "forge.meta" (list "cloudnative-pg" "0") }}
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: cnpg-system
+  source:
+    repoURL: https://cloudnative-pg.github.io/charts
+    chart: cloudnative-pg
+    targetRevision: {{ .Values.versions.cloudnativePg }}
+    helm:
+      valuesObject:
+        resources:
+          requests: { cpu: 25m, memory: 64Mi }
+          limits: { memory: 256Mi }
+  {{- include "forge.syncPolicy" . | nindent 2 }}

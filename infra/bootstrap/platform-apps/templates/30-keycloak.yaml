@@ -1,0 +1,17 @@
+# Wave 2: Keycloak instance, its PostgreSQL cluster and the "forge" realm.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+{{ include "forge.meta" (list "keycloak" "2") }}
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: keycloak
+  source:
+    repoURL: {{ .Values.repoURL }}
+    targetRevision: {{ .Values.targetRevision }}
+    path: infra/platform/keycloak
+    helm:
+      valuesObject:
+        domain: {{ .Values.domain }}
+  {{- include "forge.syncPolicy" . | nindent 2 }}

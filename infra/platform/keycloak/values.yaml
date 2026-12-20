@@ -1,0 +1,11 @@
+domain: forge.localtest.me # overridden by platform-apps
+
+database:
+  instances: 1
+  storage: 2Gi
+
+keycloak:
+  instances: 1
+  resources:
+    requests: { cpu: 200m, memory: 768Mi }
+    limits: { memory: 1536Mi }

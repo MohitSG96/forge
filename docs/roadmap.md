@@ -14,13 +14,13 @@ evidence (`/milestone-check`).
 
 ## Week 1: Local platform bootstrap
 Done when `make up` creates a kind cluster with Argo CD, Traefik (ADR 0003), Keycloak and kube-prometheus-stack.
-- [ ] `make up` creates the `forge` kind cluster (idempotent)
-- [ ] Argo CD installed and root app-of-apps applied from `infra/bootstrap/`
-- [ ] Traefik + cert-manager (local CA) serving `*.forge.localtest.me` over HTTPS
-- [ ] CoreDNS rewrite so pods reach `*.forge.localtest.me` via Traefik
-- [ ] Keycloak with realm `forge` imported from git
-- [ ] kube-prometheus-stack + Grafana + Loki
-- [ ] `make down` cleans up
+- [x] `make up` creates the `forge` kind cluster (idempotent: re-run converges in ~15s)
+- [x] Argo CD installed and root app-of-apps applied from `infra/bootstrap/` (11 apps Synced/Healthy)
+- [x] Traefik + cert-manager (local CA) serving `*.forge.localtest.me` over HTTPS
+- [x] CoreDNS rewrite so pods reach `*.forge.localtest.me` via Traefik
+- [x] Keycloak with realm `forge` imported from git
+- [x] kube-prometheus-stack + Grafana + Loki (17/17 targets up, logs from all namespaces)
+- [x] `make down` cleans up
 
 ## Week 2: Backstage running with SSO
 Done when the portal is deployed by Argo CD, login goes through Keycloak and GitHub discovery fills the catalog.

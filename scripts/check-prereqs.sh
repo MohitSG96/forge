@@ -37,8 +37,21 @@ if [[ $provider == podman ]] && podman info --format '{{.Host.Security.Rootless}
   fi
 fi
 
+# Every container in the kind node shares the host's inotify limits. Below these, components
+# that watch files (Argo CD repo-server, kubelet, Traefik) die with "too many open files".
+echo "Host limits:"
+instances=$(sysctl -n fs.inotify.max_user_instances 2>/dev/null || echo 0)
+watches=$(sysctl -n fs.inotify.max_user_watches 2>/dev/null || echo 0)
+if (( instances < 512 || watches < 524288 )); then
+  echo "  MISS  inotify too low (max_user_instances=$instances, max_user_watches=$watches); need 512 / 524288."
+  echo "        Fix: printf 'fs.inotify.max_user_instances=512\nfs.inotify.max_user_watches=524288\n' | sudo tee /etc/sysctl.d/99-kind-inotify.conf && sudo sysctl --system"
+  missing=1
+else
+  echo "  ok    inotify (instances=$instances, watches=$watches)"
+fi
+
 if (( missing )); then
-  echo "Missing required tools. Install them, then re-run 'make doctor'." >&2
+  echo "Prerequisites missing (see MISS above). Fix them, then re-run 'make doctor'." >&2
   exit 1
 fi
-echo "All required tools present."
+echo "All prerequisites present."
