@@ -79,6 +79,7 @@ spec:
       name: Create the GitHub repository
       action: publish:github
       input:
+        gitCommitMessage: 'feat: initial commit'  # Conventional Commits from the first commit (semantic-release)
         repoUrl: ${{ parameters.repoUrl }}
         description: ${{ parameters.description }}
         repoVisibility: public
