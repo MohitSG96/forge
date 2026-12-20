@@ -45,8 +45,11 @@ init container runs `prisma migrate deploy` before the new version starts.
 Push to `main`. The CI workflow (`.github/workflows/ci.yml`, the platform's reusable pipeline)
 lints, tests, builds and scans the image, pushes it to `ghcr.io/${{ values.repoOwner }}/${{ values.name }}`
 and bumps `image.tag` in `dev-forge-tiger/forge-gitops` (`dev/${{ values.name }}/values.yaml`).
-Argo CD then syncs the Helm chart in `charts/${{ values.name }}/` to namespace `${{ values.team }}-dev`:
-<https://${{ values.name }}.dev.${{ values.domain }}>.
+Argo CD then rolls the Helm chart in `charts/${{ values.name }}/` out to namespace
+`${{ values.team }}-dev` as a canary: <https://${{ values.name }}.dev.${{ values.domain }}>.
+
+To release to prod run the `promote` workflow (Actions tab, optionally with an image tag) and
+merge the pull request it opens in the GitOps repo.
 
 ## Layout
 
@@ -60,7 +63,7 @@ Argo CD then syncs the Helm chart in `charts/${{ values.name }}/` to namespace `
 | `src/prisma/` | `PrismaService` (PostgreSQL via `@prisma/adapter-pg`) |
 | `src/config.ts`, `src/logger.ts`, `src/metrics.ts` | Env config (zod), JSON logs (pino), RED metrics |
 | `prisma/` | Schema and migrations |
-| `charts/${{ values.name }}/` | Helm chart: Deployment, Service, Ingress, HPA, ServiceMonitor, CloudNativePG cluster |
+| `charts/${{ values.name }}/` | Helm chart: Argo Rollouts canary, Service, Ingress, HPA, ServiceMonitor, CloudNativePG cluster |
 | `test/` | Vitest + Supertest |
 
 The service follows the Forge service contract (ports, probes, metrics, auth, labels); keep

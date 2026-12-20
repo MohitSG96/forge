@@ -1,6 +1,6 @@
 {{- if .Values.database.enabled }}
 # PostgreSQL for the service. CloudNativePG creates database "app" owned by "app" and the
-# Secret <name>-db-app whose "uri" key the Deployment reads as DATABASE_URL.
+# Secret <name>-db-app whose "uri" key the app reads as DATABASE_URL.
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
 metadata:

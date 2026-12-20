@@ -1,5 +1,7 @@
-apiVersion: apps/v1
-kind: Deployment
+# Argo Rollouts canary (service contract, "Kubernetes"; ADR 0012). Same pod template a
+# Deployment would have; the HPA scales this Rollout. Steps come from .Values.rollout.
+apiVersion: argoproj.io/v1alpha1
+kind: Rollout
 metadata:
   name: {{ include "service.name" . }}
   labels:
@@ -12,12 +14,50 @@ spec:
   selector:
     matchLabels:
       {{- include "service.selectorLabels" . | nindent 6 }}
+  strategy:
+    canary:
+      # No traffic router: the Service balances over stable and canary pods, so the weight is
+      # the share of replicas running the new version.
+      steps:
+        - setWeight: {{ include "service.canaryWeight" . }}
+        {{- with .Values.rollout.pause }}
+        - pause: { duration: {{ . | quote }} }
+        {{- end }}
+        {{- with .Values.rollout.analysis }}
+        {{- if .enabled }}
+        # Platform-owned ClusterAnalysisTemplate: 5xx ratio and p95 latency of the canary pods
+        # from the contract metrics. A failure aborts the rollout and scales stable back up.
+        - analysis:
+            templates:
+              - templateName: {{ required "rollout.analysis.template is required" .template }}
+                clusterScope: true
+            args:
+              - name: service-name
+                value: {{ include "service.name" $ }}
+              - name: namespace
+                valueFrom:
+                  fieldRef:
+                    fieldPath: metadata.namespace
+              - name: canary-hash
+                valueFrom:
+                  podTemplateHashValue: Latest
+              {{- range $name, $value := omit (.args | default dict) "service-name" "namespace" "canary-hash" }}
+              - name: {{ $name }}
+                value: {{ $value | toString | quote }}
+              {{- end }}
+        {{- end }}
+        {{- end }}
+        # After the last step the new version is promoted to 100 % and the old one scaled down.
   template:
     metadata:
       labels:
         {{- include "service.labels" . | nindent 8 }}
     spec:
       automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
       securityContext:
         runAsNonRoot: true
         runAsUser: 10001
