@@ -30,9 +30,16 @@ Keycloak default) and `realm_access.roles` (realm roles).
 | Environment | URL | Namespace |
 |---|---|---|
 | dev | <https://${{ values.name }}.dev.${{ values.domain }}> | `${{ values.team }}-dev` |
+| prod | <https://${{ values.name }}.prod.${{ values.domain }}> (after the first promotion) | `${{ values.team }}-prod` |
 
-Deployments are driven by Argo CD from `dev-forge-tiger/forge-gitops` (`dev/${{ values.name }}/`).
-CI writes the image tag there after every build on `main`.
+Deployments are driven by Argo CD from `dev-forge-tiger/forge-gitops` (`<env>/${{ values.name }}/`).
+CI writes the image tag to dev after every build on `main`. The `promote` workflow (run it from
+the Actions tab) opens a pull request that puts the image dev runs into prod; merging it releases.
+
+Each release is an Argo Rollouts canary: half the pods run the new version, the platform checks
+their error ratio and p95 latency in Prometheus, then the rest follow. If the check fails the
+rollout stops and the previous version takes all traffic again; revert the change in Git to clear
+the Degraded state in Argo CD.
 
 ## Configuration
 

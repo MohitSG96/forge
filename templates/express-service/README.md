@@ -14,8 +14,9 @@ indistinguishable from `nestjs-service`.
 | `test/` | Vitest + Supertest: probes, metrics, docs, 401/403 cases, CRUD with a locally signed token; no DB or network |
 | `prisma/` | Schema (`Item`) and the initial migration |
 | `Dockerfile` | node:22 slim build, distroless `nodejs22-debian13` runtime, UID 10001, read-only rootfs friendly; digests pinned |
-| `charts/<name>/` | Deployment (+ `migrate` init container), Service (`http`), Ingress (traefik, cert-manager `forge-local-ca`, TLS), HPA, ServiceMonitor, CloudNativePG `Cluster` `<name>-db`; `forge-ca` mounted for `NODE_EXTRA_CA_CERTS` |
-| `.github/workflows/ci.yml` | Only calls `MohitSG96/forge/.github/workflows/reusable-service-ci.yml@ci-v1.1` |
+| `charts/<name>/` | Argo Rollouts `Rollout` (canary 50 % -> pause -> `forge-http-health` analysis -> 100 %; + `migrate` init container; `imagePullSecrets: ghcr-pull`), Service (`http`), Ingress (traefik, cert-manager `forge-local-ca`, TLS), HPA, ServiceMonitor, CloudNativePG `Cluster` `<name>-db`; `forge-ca` mounted for `NODE_EXTRA_CA_CERTS` |
+| `.github/workflows/ci.yml` | Only calls `MohitSG96/forge/.github/workflows/reusable-service-ci.yml@ci-v2` (`id-token: write` for Cosign) |
+| `.github/workflows/promote.yml` | `workflow_dispatch`; calls `reusable-promote.yml@ci-v2`, which opens the prod promotion pull request |
 | `catalog-info.yaml` | Component + API `<name>-api` (definition from the committed `openapi.json`) |
 | `docs/`, `mkdocs.yml` | TechDocs |
 | `package.json`, `pnpm-lock.yaml` | pnpm 12 (pinned via `packageManager`), exact dependency versions, committed lockfile |

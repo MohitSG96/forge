@@ -42,3 +42,12 @@ capabilities:
       key: uri
 {{- end }}
 {{- end -}}
+
+{{/* Canary weight as an integer between 1 and 100. */}}
+{{- define "service.canaryWeight" -}}
+{{- $weight := int .Values.rollout.canaryWeight -}}
+{{- if or (lt $weight 1) (gt $weight 100) -}}
+{{- fail "rollout.canaryWeight must be between 1 and 100" -}}
+{{- end -}}
+{{- $weight -}}
+{{- end -}}
