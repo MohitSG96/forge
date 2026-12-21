@@ -67,11 +67,20 @@ Progress: [docs/roadmap.md](docs/roadmap.md). Decisions: [docs/adr/](docs/adr/).
 
 | Agent | Use for |
 |---|---|
-| `platform-engineer` | kind, Argo CD bootstrap, Helm, Keycloak/Prometheus/Grafana install, Terraform/EKS |
+| `platform-engineer` | kind, Argo CD, platform charts, Kyverno, Rollouts, Keycloak/Prometheus/Grafana, Terraform/EKS (`make cloud-*`) |
 | `backstage-developer` | Portal app, auth, catalog config, plugins, custom scaffolder actions |
 | `template-author` | Golden-path `template.yaml` + skeletons, service contract compliance |
-| `cicd-engineer` | Reusable GitHub Actions workflow, GHCR, Trivy/Cosign/Syft, GitOps tag bumps, promotion |
-| `security-reviewer` | Read-only review of secrets, RBAC, token scopes, supply chain before merging |
+| `cicd-engineer` | Reusable CI and promote workflows (`ci-v*` tags), GHCR, Trivy/Cosign/Syft, GitOps tag bumps, promotion |
+| `security-reviewer` | Read-only review of secrets, IAM, RBAC, token scopes, supply chain before merging |
+| `docs-writer` | README, `docs/`, ADRs, roadmap ticks, metrics, TechDocs nav |
+
+Routing (the main session follows this):
+- Answer questions and make small, single-file edits in the main session.
+- Hand multi-file work in an area to the agent that owns it, one agent per area.
+- Before opening a PR that touches secrets, IAM, RBAC, workflows or image signing, run
+  `security-reviewer` on the diff.
+- Model choice is set per agent: Opus for `security-reviewer`, Sonnet for the builders,
+  Haiku for `docs-writer`.
 
 ## Project skills (`.claude/skills/`)
 

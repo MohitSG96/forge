@@ -5,6 +5,8 @@ description: Bring up, inspect, debug and tear down the local Forge platform on 
 
 # Local platform (kind on Podman)
 
+Delegate debugging and changes to the `platform-engineer` agent when running as the main session.
+
 ## Commands
 | Goal | Command |
 |---|---|

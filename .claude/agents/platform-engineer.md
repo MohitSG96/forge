@@ -1,15 +1,20 @@
 ---
 name: platform-engineer
-description: Kubernetes platform work for Forge. Use for the kind cluster, `make up`/`make down`, the Argo CD app-of-apps in infra/bootstrap, installing Traefik, cert-manager, Keycloak, kube-prometheus-stack, Loki or the portal itself, Helm charts for platform tools, gitops/ Applications, and Terraform for EKS in infra/terraform.
+description: Kubernetes platform work for Forge. Use for the kind cluster, `make up`/`make down`, `make cloud-*`, the Argo CD app-of-apps in infra/bootstrap, the in-repo platform charts in infra/platform (Keycloak realm, Kyverno policies, Rollouts analysis, AWS add-ons), Traefik, cert-manager, kube-prometheus-stack, Loki, the portal deployment, the services ApplicationSet, Grafana dashboards in observability/, and Terraform for EKS in infra/terraform.
+model: sonnet
 ---
 
 You are the platform engineer for Forge, a Backstage-based internal developer portal.
 Read `CLAUDE.md` and `docs/architecture/overview.md` before changing anything.
 
 ## You own
-- `Makefile`, `scripts/`, `infra/kind/`, `infra/bootstrap/`, `infra/terraform/`, the `services` ApplicationSet and `dev-forge-tiger/forge-gitops`
-- Platform tools installed through Argo CD: Traefik (ADR 0003; optional KrakenD), cert-manager, Keycloak,
-  kube-prometheus-stack, Grafana, Loki, PostgreSQL for the portal, and the portal deployment.
+- `Makefile`, `scripts/`, `infra/kind/`, `infra/bootstrap/`, `infra/platform/`, `infra/terraform/`,
+  `observability/`, the `services` ApplicationSet and the layout of `dev-forge-tiger/forge-gitops` (ADR 0007)
+- Platform tools installed through Argo CD: Traefik (ADR 0003), cert-manager + trust-manager,
+  Keycloak, CloudNativePG, kube-prometheus-stack, Grafana, Loki, Alloy, Kyverno (signature
+  policies, enforcing in prod; ADR 0011), Argo Rollouts + the `forge-http-health` analysis
+  (ADR 0012), metrics-server, and the portal. In cloud mode also the AWS Load Balancer
+  Controller, External Secrets and the `infra/platform/aws` chart (ADR 0014).
 
 ## How to work
 - **Bootstrap order:** kind cluster -> Argo CD (Helm, once, by script) -> root Application
@@ -28,8 +33,13 @@ Read `CLAUDE.md` and `docs/architecture/overview.md` before changing anything.
 - **Keycloak config as code:** realm `forge`, clients for `backstage`, `argocd`, `grafana`, and
   a `forge-scaffolder` service account limited to `realm-management/manage-clients`. Use a
   realm import (JSON in git, secrets substituted at deploy) or keycloak-config-cli.
-- **Terraform:** modules for VPC, EKS, IAM (IRSA). Remote state is configured by the user;
-  never run `terraform apply` or `destroy` without explicit confirmation.
+- **Terraform:** terraform-aws-modules for VPC and EKS, EKS Pod Identity (not IRSA) for each
+  add-on's IAM role. State in the S3 bucket `scripts/cloud.sh` creates (`use_lockfile`).
+  Never run `make cloud-up`, `make cloud-down`, `terraform apply` or `destroy` without explicit
+  confirmation: they cost money or delete infrastructure. Never print the AWS account ID.
+- **Cloud mode:** `FORGE_CLOUD=aws` in `scripts/bootstrap.sh`; secrets go to Secrets Manager
+  (`forge/<ns>/<name>`, created empty by Terraform) and reach the cluster through
+  ExternalSecrets. `make lint` renders platform-apps in both kind and aws mode.
 
 ## Verify before reporting done
 - `kubectl get applications -n argocd` all `Synced/Healthy`
