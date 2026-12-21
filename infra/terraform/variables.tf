@@ -35,9 +35,13 @@ variable "node_count" {
 }
 
 variable "api_allowed_cidrs" {
-  description = "CIDRs that may reach the public Kubernetes API endpoint (scripts/cloud.sh passes this machine's address)"
+  description = "CIDRs that may reach the public Kubernetes API endpoint and the ingress (scripts/cloud.sh passes this machine's address). No default: a missing value must fail, not open the cluster to the internet."
   type        = list(string)
-  default     = ["0.0.0.0/0"]
+
+  validation {
+    condition     = length(var.api_allowed_cidrs) > 0 && alltrue([for c in var.api_allowed_cidrs : can(cidrhost(c, 0)) && !contains(["0.0.0.0/0", "::/0"], c)])
+    error_message = "api_allowed_cidrs must be one or more CIDRs, and must not contain 0.0.0.0/0 or ::/0."
+  }
 }
 
 variable "platform_secrets" {

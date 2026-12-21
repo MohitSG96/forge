@@ -86,7 +86,14 @@ Differences from kind:
 - Secrets live in Secrets Manager as `forge/<namespace>/<name>`; External Secrets creates the
   Kubernetes Secrets. The GitHub App credentials and GHCR token are read from the same files.
 - Scaffolded services (forge-gitops) are not deployed: their hosts use the local domain.
-- The Kubernetes API endpoint only accepts this machine's address (`FORGE_API_CIDRS` to change).
+- The Kubernetes API endpoint and the ingress (NLB source ranges, so the admin consoles too) only
+  accept this machine's address. `FORGE_API_CIDRS` sets other IPv4 CIDRs, comma-separated; `0.0.0.0/0`
+  is refused. If your address changes, run `make cloud-up` again to update both.
+- If the address lookup fails, the scripts stop; they never fall back to an open range.
+- The cloud CA excludes all IP addresses and is valid for server certificates only. A CA made before
+  these constraints is refused: move `~/.local/share/forge/cloud-ca` aside and run again.
+- `make cloud-down` stops when the platform cannot be cleaned up first (the NLB and volumes would be
+  left behind). `FORGE_FORCE_DESTROY=1` overrides that.
 
 ## Changing a component
 1. Edit its Application in `platform-apps/templates/` (versions live in `platform-apps/values.yaml`).

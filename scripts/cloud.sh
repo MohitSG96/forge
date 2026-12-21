@@ -11,7 +11,10 @@
 #   AWS_REGION           default: aws configure get region, else us-east-1
 #   FORGE_REVISION       branch/tag/SHA Argo CD tracks          default: the current branch
 #   FORGE_AUTO_APPROVE   1 = apply/destroy without the terraform prompt
-#   FORGE_API_CIDRS      CIDRs for the public Kubernetes API      default: this machine's address/32
+#   FORGE_API_CIDRS      CIDRs for the public Kubernetes API and the ingress, IPv4 only, never
+#                        0.0.0.0/0                                default: this machine's address/32
+#   FORGE_FORCE_DESTROY  1 = destroy even if the platform cannot be cleaned up first (leaves
+#                        load balancers and volumes behind)
 # Needs: aws (logged in: `aws login`), terraform, kubectl, helm, podman.
 set -euo pipefail
 
@@ -20,6 +23,7 @@ TF_DIR=$ROOT/infra/terraform
 CMD=${1:-}
 REGION=${AWS_REGION:-$(aws configure get region 2>/dev/null || true)}
 REGION=${REGION:-us-east-1}
+[[ $REGION =~ ^[a-z]{2}(-[a-z]+)+-[0-9]+$ ]] || { echo "not an AWS region: '$REGION' (set AWS_REGION)" >&2; exit 1; }
 CONTEXT=forge-eks
 
 log() { printf '\n==> %s\n' "$*"; }
@@ -59,13 +63,35 @@ init() {
     -backend-config="bucket=$bucket" -backend-config="region=$REGION" >/dev/null
 }
 
-tf_vars() {
-  local cidrs=${FORGE_API_CIDRS:-}
-  if [[ -z $cidrs ]]; then
-    cidrs="$(curl -fsS --max-time 10 https://checkip.amazonaws.com | tr -d '[:space:]')/32"
+# Sets API_CIDRS in the main shell (not in a subshell), so a failed lookup stops the script
+# instead of letting Terraform fall back to an open range.
+resolve_cidrs() {
+  API_CIDRS=${FORGE_API_CIDRS:-}
+  if [[ -z $API_CIDRS ]]; then
+    local ip
+    ip=$(curl -fsS --max-time 10 https://checkip.amazonaws.com | tr -d '[:space:]') \
+      || { echo "cannot look up this machine's address; set FORGE_API_CIDRS=<address>/32" >&2; exit 1; }
+    [[ $ip =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}$ ]] \
+      || { echo "unexpected answer from checkip ('$ip'): refusing to guess; set FORGE_API_CIDRS" >&2; exit 1; }
+    API_CIDRS="$ip/32"
   fi
+  local c
+  for c in ${API_CIDRS//,/ }; do
+    [[ $c =~ ^([0-9]{1,3}\.){3}[0-9]{1,3}/[0-9]{1,2}$ && $c != 0.0.0.0/0 ]] \
+      || { echo "bad CIDR '$c' in FORGE_API_CIDRS: IPv4 only, and never 0.0.0.0/0" >&2; exit 1; }
+  done
+}
+
+tf_vars() {
   printf -- '-var=region=%s\n-var=api_allowed_cidrs=%s\n' "$REGION" \
-    "$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1].split(",")))' "$cidrs")"
+    "$(python3 -c 'import json,sys; print(json.dumps(sys.argv[1].split(",")))' "$API_CIDRS")"
+}
+
+# Fills the global array vars; a failure here stops the script (set -e in the main shell).
+load_vars() {
+  resolve_cidrs
+  vars_out=$(tf_vars)
+  mapfile -t vars <<<"$vars_out"
 }
 
 out() { tf output -raw "$1"; }
@@ -77,13 +103,13 @@ kubeconfig() {
 case $CMD in
   plan)
     init
-    mapfile -t vars < <(tf_vars)
+    load_vars
     tf plan -input=false "${vars[@]}"
     ;;
 
   up)
     init
-    mapfile -t vars < <(tf_vars)
+    load_vars
     log "terraform apply (VPC, EKS, IAM, Elastic IPs, ECR, Secrets Manager entries)"
     tf apply -input=false "${approve[@]}" "${vars[@]}"
     kubeconfig
@@ -97,6 +123,7 @@ case $CMD in
     FORGE_PORTAL_PUSH="$repo:$tag" "$ROOT/scripts/portal-image.sh" "" localhost/forge-portal:dev
 
     log "Bootstrap the platform"
+    src_yaml=$(for c in ${API_CIDRS//,/ }; do printf '      - %s\n' "$c"; done)
     values=$(mktemp) && trap 'rm -f "$values"' EXIT
     cat > "$values" <<EOF
 services:
@@ -114,6 +141,8 @@ cloud:
   ingress:
     eipAllocations: "$(out ingress_eip_allocations)"
     subnets: "$(out public_subnets)"
+    sourceRanges:
+$src_yaml
 EOF
     FORGE_CLOUD=aws \
     FORGE_AWS_REGION=$REGION \
@@ -129,8 +158,17 @@ EOF
 
   down)
     init
-    if [[ -n $(tf state list 2>/dev/null | grep -m1 'module.eks.aws_eks_cluster') ]] && kubeconfig 2>/dev/null \
-        && kubectl --context "$CONTEXT" get ns argocd >/dev/null 2>&1; then
+    cluster_in_state=$(tf state list 2>/dev/null | grep -m1 'module.eks.aws_eks_cluster' || true)
+    platform_ok=0
+    if [[ -n $cluster_in_state ]] && kubeconfig 2>/dev/null \
+        && kubectl --context "$CONTEXT" get ns argocd >/dev/null 2>&1; then platform_ok=1; fi
+    if [[ -n $cluster_in_state && $platform_ok == 0 && ${FORGE_FORCE_DESTROY:-} != 1 ]]; then
+      echo "The cluster is in Terraform state, but the platform cannot be reached, so its load balancers" >&2
+      echo "and volumes cannot be removed first. Fix access (kubeconfig, FORGE_API_CIDRS) and run again," >&2
+      echo "or set FORGE_FORCE_DESTROY=1 to destroy anyway (leaves billable resources behind)." >&2
+      exit 1
+    fi
+    if [[ $platform_ok == 1 ]]; then
       k() { kubectl --context "$CONTEXT" "$@"; }
       log "Remove the platform first: the load balancer and EBS volumes are not in Terraform"
       # Stop the root app from recreating what is deleted next.
@@ -153,7 +191,7 @@ EOF
       k -n argocd delete applications.argoproj.io --all --wait=false >/dev/null 2>&1 || true
     fi
     log "terraform destroy"
-    mapfile -t vars < <(tf_vars)
+    load_vars
     tf destroy -input=false "${approve[@]}" "${vars[@]}"
     kubectl config delete-context "$CONTEXT" >/dev/null 2>&1 || true
     echo "  The state bucket stays (a few KB); delete it in S3 if Forge's cloud mode is no longer used."

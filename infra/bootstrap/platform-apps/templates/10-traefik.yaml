@@ -61,6 +61,9 @@ spec:
             service.beta.kubernetes.io/aws-load-balancer-attributes: load_balancing.cross_zone.enabled=true
           spec:
             type: LoadBalancer
+            # Only the operator's addresses reach the ingress (the admin consoles included).
+            loadBalancerSourceRanges:
+              {{- toYaml (required "cloud.ingress.sourceRanges" .Values.cloud.ingress.sourceRanges) | nindent 14 }}
           {{- else }}
           spec:
             type: ClusterIP

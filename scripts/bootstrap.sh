@@ -117,8 +117,10 @@ if [[ ! -s $CA_DIR/ca.crt || ! -s $CA_DIR/ca.key ]]; then
   mkdir -p "$CA_DIR" && chmod 700 "$CA_DIR"
   ca_args=(-subj "/O=Forge/CN=Forge Local CA")
   if [[ -n $FORGE_CA_PERMITTED_DNS ]]; then
+    # Only this domain (no IP addresses at all: IPv4 and IPv6 excluded), server certificates only.
     ca_args=(-subj "/O=Forge/CN=Forge Cloud CA ($FORGE_CA_PERMITTED_DNS)"
-             -addext "nameConstraints=critical,permitted;DNS:.$FORGE_CA_PERMITTED_DNS")
+             -addext "nameConstraints=critical,permitted;DNS:.$FORGE_CA_PERMITTED_DNS,excluded;IP:0.0.0.0/0.0.0.0,excluded;IP:0:0:0:0:0:0:0:0/0:0:0:0:0:0:0:0"
+             -addext "extendedKeyUsage=serverAuth")
   fi
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -sha256 \
     -days 3650 "${ca_args[@]}" \
@@ -128,6 +130,14 @@ if [[ ! -s $CA_DIR/ca.crt || ! -s $CA_DIR/ca.key ]]; then
   chmod 600 "$CA_DIR/ca.key"
   echo "  created new CA: $CA_DIR/ca.crt"
 else
+  if [[ -n $FORGE_CA_PERMITTED_DNS ]]; then
+    ca_ext=$(openssl x509 -noout -ext nameConstraints -in "$CA_DIR/ca.crt" 2>/dev/null || true)
+    if ! { grep -q "DNS:.$FORGE_CA_PERMITTED_DNS" <<<"$ca_ext" && grep -q "0.0.0.0/0.0.0.0" <<<"$ca_ext"; }; then
+      echo "error: $CA_DIR/ca.crt lacks the cloud name constraints (made before they existed)." >&2
+      echo "  Move $CA_DIR aside and run again; the new CA then has to be trusted again." >&2
+      exit 1
+    fi
+  fi
   echo "  reusing $CA_DIR/ca.crt"
 fi
 

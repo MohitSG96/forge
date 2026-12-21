@@ -24,6 +24,7 @@ helm template platform "$ROOT/infra/bootstrap/platform-apps" > "$OUT/platform-ap
 helm template platform "$ROOT/infra/bootstrap/platform-apps" \
   --set cloud.provider=aws,cloud.clusterName=forge,cloud.region=us-east-1,cloud.vpcId=vpc-0123456789abcdef0 \
   --set-string 'cloud.ingress.subnets=subnet-a\,subnet-b,cloud.ingress.eipAllocations=eipalloc-a\,eipalloc-b' \
+  --set 'cloud.ingress.sourceRanges={192.0.2.10/32}' \
   --set services.enabled=false,portal.image.repository=123456789012.dkr.ecr.us-east-1.amazonaws.com/forge-portal \
   --set-string portal.image.tag=0123456789ab > "$OUT/platform-apps-aws.yaml"
 "${KUBECONFORM[@]}" "$OUT/platform-apps.yaml" "$OUT/platform-apps-aws.yaml"
