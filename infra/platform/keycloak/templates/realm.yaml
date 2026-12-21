@@ -37,6 +37,7 @@ spec:
     sslRequired: external
     registrationAllowed: false
     loginWithEmailAllowed: true
+    bruteForceProtected: true
     groups:
       - name: platform
       - name: team-orders

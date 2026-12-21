@@ -315,6 +315,7 @@ trap 'rm -f "$oidc_values"' EXIT
 {
   echo "configs:"
   echo "  cm:"
+  if [[ ${FORGE_CLOUD:-} == aws ]]; then echo '    admin.enabled: "false"'; fi
   echo "    oidc.config: |"
   echo "      name: Keycloak"
   echo "      issuer: https://keycloak.$FORGE_DOMAIN/realms/forge"
@@ -470,12 +471,20 @@ JSON
   fi
 fi
 
+if [[ ${FORGE_CLOUD:-} == aws ]]; then
+  argocd_login="Keycloak (group platform = admin); the local admin account is disabled"
+  argocd_pw_hint=""
+else
+  argocd_login="Keycloak (group platform = admin), or user: admin"
+  argocd_pw_hint="
+            password: kubectl --context $CONTEXT -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d"
+fi
+
 cat <<EOF
 
 Forge platform is up.
 
-  Argo CD   https://argocd.$FORGE_DOMAIN    Keycloak (group platform = admin), or user: admin
-            password: kubectl --context $CONTEXT -n argocd get secret argocd-initial-admin-secret -o jsonpath='{.data.password}' | base64 -d
+  Argo CD   https://argocd.$FORGE_DOMAIN    $argocd_login$argocd_pw_hint
   Portal    https://portal.$FORGE_DOMAIN    sign in with Keycloak (realm "forge", user demo)
   Grafana   https://grafana.$FORGE_DOMAIN   Keycloak, or user: admin
             password: kubectl --context $CONTEXT -n monitoring get secret grafana-admin -o jsonpath='{.data.admin-password}' | base64 -d

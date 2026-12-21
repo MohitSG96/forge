@@ -51,6 +51,7 @@ module "eks" {
 
   name               = var.name
   kubernetes_version = var.kubernetes_version
+  enable_irsa        = false
 
   vpc_id     = module.vpc.vpc_id
   subnet_ids = module.vpc.private_subnets
