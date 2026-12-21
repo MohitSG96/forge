@@ -1,6 +1,6 @@
 # Implementation roadmap
 
-About 6 weeks of evenings and weekends. Each milestone ends demoable. Tick a box only with
+About 6 weeks of evenings and weekends for the core, then 6 more for bringing your own apps (weeks 7 to 12). Each milestone ends demoable. Tick a box only with
 evidence (`/milestone-check`).
 
 ## Week 0: Project base
@@ -60,8 +60,62 @@ Done when Terraform brings up EKS, and the README, architecture docs, demo video
 - [x] Metrics measured (`docs/metrics.md`)
 - [ ] 3-minute demo video ([script](demo-script.md))
 
+## Weeks 7 to 12: Bring your own apps (BYO)
+Teams register apps they already have (services, micro-frontends, libraries, and optionally
+their own auth, API gateway and database) from any git host and any OCI registry. Forge deploys
+them and always adds the mandatory monitoring. Design: [BYO overview](byo/index.md).
+
+## Week 7: BYO design + foundation
+Done when a team is onboarded through a merged PR and a secret entered in the portal reaches a
+Kubernetes Secret and nothing else.
+- [ ] BYO docs (`docs/byo/`) and ADRs 0015 to 0019 accepted
+- [ ] Install config: org, domain, GitOps repos, registry and Cosign key are values, not hardcoded `dev-forge-tiger`
+- [ ] Team onboarding: `teams/<team>.yaml` PR → namespaces, AppProject, NetworkPolicy, ResourceQuota, Argo CD repo credentials ([ADR 0018](adr/0018-team-tenancy-and-onboarding.md))
+- [ ] Shared `forge-app` chart with `values.schema.json` (passes `helm lint` and kubeconform)
+- [ ] Portal secrets endpoint: values go to a K8s Secret (local) or Secrets Manager (cloud), never to the scaffolder task, logs or git ([ADR 0017](adr/0017-byo-secrets-intake.md))
+
+## Week 8: "Use my image" + monitoring baseline
+Done when a prebuilt image from a team registry runs in `<team>-dev` with RED metrics, logs and
+a health probe in Grafana, with no change to the app's code.
+- [ ] `byo-app` template (service kind): git URL, image, port, health paths, `.env` intake per environment
+- [ ] `forge:gitops:add-app` works with any git host (PR on GitHub, GitLab and Bitbucket; branch push elsewhere)
+- [ ] Monitoring baseline: Traefik RED per app, Loki logs, blackbox probe on the health path, alerts, BYO dashboard
+
+## Week 9: Build from repo
+Done when a push to a team repo is built, scanned, signed and deployed to dev without a manual
+step, and a Module Federation shell and one remote run in dev.
+- [ ] Argo Workflows + BuildKit `forge-build` workflow: clone, build, Trivy, Syft, Cosign, push ([ADR 0016](adr/0016-in-cluster-builds-argo-workflows-buildkit.md))
+- [ ] `forge:repo:analyze` stack detection and Forge stack Dockerfiles for repos without one
+- [ ] Polling CronWorkflow and a "Build & deploy" button in the portal
+- [ ] Frontends built per environment with that environment's `VITE_*` values
+
+## Week 10: Routing, migrations, opt-in platform services
+Done when a full sample stack (gateway, services, shell and remotes) is served through the
+team's own gateway in dev.
+- [ ] Route table in the portal, written to the team's gateway config file or to Traefik path rules
+- [ ] Optional database migration command, run as an Argo CD PreSync Job
+- [ ] Opt-in fallbacks: Keycloak client, Traefik routing, CloudNativePG database
+
+## Week 11: Prod + portal health
+Done when a BYO app is promoted to prod, an unsigned image is refused there, and its health
+shows on the entity page.
+- [ ] Brought images scanned and signed by Forge before prod; Kyverno key-based attestor for BYO namespaces
+- [ ] "Promote" button opens the prod change in the team's GitOps repo
+- [ ] Entity page: Kubernetes tab, Argo CD card (dev and prod), Grafana alert and dashboard cards, logs link ([ADR 0019](adr/0019-portal-health-cards-and-grafana-viewer-token.md))
+
+## Week 12: Libraries, offboarding, scorecard
+Done when a library is catalogued, an app is removed cleanly, and the scorecard shows a
+golden-path service at Gold next to a BYO app at its own tier.
+- [ ] Libraries registered as catalog entries with repo and release links
+- [ ] "Remove app": GitOps folder, Secrets, dashboard and catalog entry deleted
+- [ ] Token expiry warnings in the portal
+- [ ] BYO tier scorecard (Tech Insights; [tiered contract](byo/contract.md))
+- [ ] BYO onboarding time measured (`docs/metrics.md`)
+
 ## Stretch
 - [ ] `nextjs-app`: Next.js with server rendering (paused 2026-12-20; [ADR 0009](adr/0009-react-vite-and-nextjs-frontend-templates.md))
-- [ ] Scorecards plugin
+- [ ] Module Federation runtime remote registry (one build for every environment)
+- [ ] OpenTelemetry auto-instrumentation + Tempo traces for BYO apps
+- [ ] Webhook build trigger (Argo Events) next to polling
 - [ ] Per-frontend PR preview environments, torn down on merge
 - [ ] Cost per service (OpenCost)

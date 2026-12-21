@@ -8,6 +8,12 @@ nav:
   - Architecture:
       - Overview: architecture/overview.md
       - Service contract: architecture/service-contract.md
+  - Bring your own apps:
+      - Overview: byo/index.md
+      - Design: byo/design.md
+      - Contract: byo/contract.md
+      - Security: byo/security.md
+      - Onboarding guide: byo/onboarding-guide.md
   - Roadmap: roadmap.md
   - Decisions:
       - Index: adr/README.md
@@ -25,6 +31,11 @@ nav:
       - 0012 Promotion and canaries: adr/0012-promotion-and-canary-rollouts.md
       - 0013 Release models: adr/0013-release-models-tags-and-release-branches.md
       - 0014 Cloud mode: adr/0014-cloud-mode-eks.md
+      - 0015 BYO apps and tiered contract: adr/0015-byo-apps-and-tiered-contract.md
+      - 0016 In-cluster builds: adr/0016-in-cluster-builds-argo-workflows-buildkit.md
+      - 0017 BYO secrets intake: adr/0017-byo-secrets-intake.md
+      - 0018 Team tenancy and onboarding: adr/0018-team-tenancy-and-onboarding.md
+      - 0019 Portal health cards: adr/0019-portal-health-cards-and-grafana-viewer-token.md
   - Demo script: demo-script.md
   - Metrics:
       - Measured: metrics.md

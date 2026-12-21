@@ -236,6 +236,11 @@ Controller, External Secrets, gp3 storage and the ExternalSecrets).
 | Secrets (cloud) | External Secrets + AWS Secrets Manager | Credentials in a managed store, synced into the cluster |
 | Local cluster | kind + `make up` | The whole platform on a laptop |
 
+**Planned: bring your own apps.** Teams will register apps they already have, from any git host
+and any OCI registry, with monitoring always added and auth, gateway and database as opt-in
+fallbacks. The design, the tiered BYO contract and the security model are in
+[Bring your own apps](../byo/index.md) (Proposed, weeks 7 to 12). Golden paths are unchanged.
+
 ## Not built yet
 - Scorecards plugin: `scripts/scorecard.sh` grades services on the same criteria from the command line
 - PR preview environments per frontend app
