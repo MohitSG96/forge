@@ -93,8 +93,8 @@ The copied migration is named after products-api. Replace it with one generated 
 ```bash
 cd ~/baseline-work/baseline-api
 rm -rf prisma/migrations/20261219000000_init
-podman rm -f bl-pg 2>/dev/null
-podman run -d --name bl-pg \
+docker rm -f bl-pg 2>/dev/null
+docker run -d --name bl-pg \
   -e POSTGRES_PASSWORD=dev \
   -e POSTGRES_DB=baseline \
   -p 55432:5432 \
@@ -103,7 +103,7 @@ pnpm install --frozen-lockfile
 export DATABASE_URL="postgresql://postgres:dev@localhost:55432/baseline"
 pnpm prisma migrate dev --name init
 pnpm prisma migrate status
-podman rm -f bl-pg
+docker rm -f bl-pg
 ```
 
 The database is only for this step. The tests in step 5 use an in-memory store.

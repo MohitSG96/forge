@@ -45,7 +45,7 @@ How each number was measured: [docs/metrics.md](docs/metrics.md).
 
 ## Quick start
 
-### Local (kind on Podman)
+### Local (kind on Docker)
 
 ```bash
 make tools    # install pinned, checksum-verified CLIs into ~/.local/bin

@@ -9,7 +9,7 @@ set -euo pipefail
 CLUSTER=${1:-forge}
 IMAGE=${2:-localhost/forge-portal:dev}
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-ENGINE=${KIND_EXPERIMENTAL_PROVIDER:-podman}
+ENGINE=${KIND_EXPERIMENTAL_PROVIDER:-docker}
 export COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 
 cd "$ROOT/portal"

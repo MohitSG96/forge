@@ -7,8 +7,8 @@ CLUSTER_NAME ?= forge
 KIND_CONFIG  ?= infra/kind/cluster.yaml
 KUBE_CONTEXT := kind-$(CLUSTER_NAME)
 
-# The dev machine runs Podman; override with KIND_EXPERIMENTAL_PROVIDER=docker if needed.
-export KIND_EXPERIMENTAL_PROVIDER ?= podman
+# kind uses the docker CLI. On the dev machine `docker` is an alias for Podman.
+export KIND_EXPERIMENTAL_PROVIDER ?= docker
 
 .PHONY: help
 help: ## Show targets

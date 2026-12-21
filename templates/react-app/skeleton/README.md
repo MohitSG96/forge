@@ -30,8 +30,8 @@ pnpm build   # static files in dist/
 Run the production image the way Kubernetes does (non-root, read-only root filesystem):
 
 ```sh
-podman build -t ${{ values.name }} .
-podman run --rm -p 8080:8080 --read-only --tmpfs /tmp --cap-drop ALL ${{ values.name }}
+docker build -t ${{ values.name }} .
+docker run --rm -p 8080:8080 --read-only --tmpfs /tmp --cap-drop ALL ${{ values.name }}
 curl 127.0.0.1:8080/healthz   # nginx listens on IPv4
 ```
 
