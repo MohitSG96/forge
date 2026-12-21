@@ -5,7 +5,7 @@ Fill in from real runs; record date, environment (kind/EKS) and how it was measu
 | Metric | Target | Measured | How measured |
 |---|---|---|---|
 | Create -> live HTTPS endpoint | < 10 min | 5 min 12 s automated, 6 min 23 s wall clock (`inventory-api`); 5 min 6 s automated (`product`) | Template submitted to HTTPS `/healthz` 200, kind; run log below, 2026-12-19/20 |
-| Manual setup of the same service (baseline) | | Pending: one timed run | [Manual baseline](manual-baseline.md): the same service by hand, copying from an existing repo |
+| Manual setup of the same service (baseline) | | 59 min 02 s active, one timed run on 2026-12-21, kind, 1 mistake | Timed by hand: [manual baseline](manual-baseline.md), times in [run sheet](manual-baseline-run.md). Wall clock 2 h 17 min 52 s (03:30:11 to 05:48:03) minus two pauses: a 33 min 04 s break and a 45 min 46 s absence with nothing running. End-state checks passed |
 | Manual steps removed per service | | 15 | Steps 1-15 of the [manual baseline](manual-baseline.md): repo and branch protection, code, Dockerfile, migration, tests, Helm chart, CI and promotion, catalog file, docs, first CI run, Keycloak client and roles, GitOps entry, deploy, dashboard, catalog registration |
 | Services passing scorecard | | 5 of 5 created from templates (5 of 6 components in the org) | `scripts/scorecard.sh`: owner, TechDocs, CI green on `main`, no fixable CRITICAL CVE in the image dev runs (Trivy, 2026-12-20). The sixth, `discovery-sample`, predates the templates: no docs, no CI |
 | Cloud environment (EKS) up | | 38 min `terraform apply` to all apps healthy; 14 min 26 s down | `make cloud-up` / `make cloud-down`, us-east-1, 2026-12-20 (run log below) |

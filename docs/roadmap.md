@@ -57,7 +57,7 @@ Done when FastAPI, React (Vite) and library templates exist and Trivy, Cosign an
 Done when Terraform brings up EKS, and the README, architecture docs, demo video and measured metrics are finished.
 - [x] Terraform VPC/EKS/IAM ([ADR 0014](adr/0014-cloud-mode-eks.md); `make cloud-up` brought up EKS with the full platform on 2026-12-20, then `make cloud-down`; see [metrics](metrics.md))
 - [x] README, architecture docs final
-- [ ] Metrics measured (`docs/metrics.md`)
+- [x] Metrics measured (`docs/metrics.md`)
 - [ ] 3-minute demo video ([script](demo-script.md))
 
 ## Stretch
