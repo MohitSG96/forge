@@ -7,6 +7,7 @@ image, Helm chart, Keycloak client, Grafana dashboard and Argo CD deployment.
 - [Architecture overview](architecture/overview.md)
 - [Service contract](architecture/service-contract.md): what every scaffolded service guarantees
 - [Roadmap](roadmap.md) and [decisions](adr/README.md)
+- [Bring your own apps](byo/index.md): planned design for registering existing apps (proposed)
 - [Metrics](metrics.md): measured times, and the [manual baseline](manual-baseline.md) they compare against
 
 ## Local platform
