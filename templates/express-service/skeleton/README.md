@@ -7,7 +7,7 @@ Owner: `${{ values.team }}`. Docs: TechDocs in the portal (`docs/`).
 
 ## Run locally
 
-Needs Node.js 22.12+, corepack and a PostgreSQL you can reach (e.g. `podman run -d -p 5432:5432
+Needs Node.js 22.12+, corepack and a PostgreSQL you can reach (e.g. `docker run -d -p 5432:5432
 -e POSTGRES_PASSWORD=dev postgres:18-alpine`).
 
 ```sh

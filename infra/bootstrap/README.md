@@ -68,6 +68,33 @@ file bootstrap creates the Secret with no credentials, and service images must b
 - `rollout-analysis`: the `ClusterAnalysisTemplate` `forge-http-health` (5xx ratio < 5 %, p95 < 1 s,
   no traffic passes) used by the canary step of every service `Rollout` (ADR 0012).
 
+## Cloud mode on AWS ([ADR 0014](../../docs/adr/0014-cloud-mode-eks.md))
+The same platform on EKS. `infra/terraform` creates the VPC, cluster and IAM; `scripts/cloud.sh`
+then runs this bootstrap with `FORGE_CLOUD=aws`.
+
+```bash
+aws login                 # credentials for the target account (region: aws configure get region)
+make cloud-plan           # terraform plan; creates the state bucket forge-tfstate-<account>-<region> once
+make cloud-up             # apply (~15 min), portal image to ECR, bootstrap (~10 min); costs ~$0.35-0.50/h
+make cloud-status         # nodes, Argo CD apps, URLs (https://<app>.<ip-with-dashes>.sslip.io)
+make cloud-down           # delete the platform (NLB, EBS volumes), then terraform destroy
+```
+
+Differences from kind:
+- Hosts are `<app>.<a-b-c-d>.sslip.io`, the first ingress Elastic IP. TLS comes from a separate
+  cloud CA (`~/.local/share/forge/cloud-ca/ca.crt`) that is valid for `*.sslip.io` only.
+- Secrets live in Secrets Manager as `forge/<namespace>/<name>`; External Secrets creates the
+  Kubernetes Secrets. The GitHub App credentials and GHCR token are read from the same files.
+- Scaffolded services (forge-gitops) are not deployed: their hosts use the local domain.
+- The Kubernetes API endpoint and the ingress (NLB source ranges, so the admin consoles too) only
+  accept this machine's address. `FORGE_API_CIDRS` sets other IPv4 CIDRs, comma-separated; `0.0.0.0/0`
+  is refused. If your address changes, run `make cloud-up` again to update both.
+- If the address lookup fails, the scripts stop; they never fall back to an open range.
+- The cloud CA excludes all IP addresses and is valid for server certificates only. A CA made before
+  these constraints is refused: move `~/.local/share/forge/cloud-ca` aside and run again.
+- `make cloud-down` stops when the platform cannot be cleaned up first (the NLB and volumes would be
+  left behind). `FORGE_FORCE_DESTROY=1` overrides that.
+
 ## Changing a component
 1. Edit its Application in `platform-apps/templates/` (versions live in `platform-apps/values.yaml`).
 2. `make lint` renders every chart with the exact values Argo CD will use and validates it.

@@ -8,7 +8,7 @@ path. Owner: `${{ values.team }}`. Docs: TechDocs in the portal (`docs/`).
 ## Run locally
 
 Needs [uv](https://docs.astral.sh/uv/) (it installs Python 3.12 if missing) and a PostgreSQL you
-can reach (e.g. `podman run -d -p 5432:5432 -e POSTGRES_PASSWORD=dev postgres:18-alpine`).
+can reach (e.g. `docker run -d -p 5432:5432 -e POSTGRES_PASSWORD=dev postgres:18-alpine`).
 
 ```sh
 uv sync                      # creates .venv from uv.lock

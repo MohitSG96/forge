@@ -1,5 +1,6 @@
 # Wave 0: ingress controller (ADR 0003). On kind it binds hostPorts 80/443 on the
-# ingress-ready node, which infra/kind/cluster.yaml maps to the host.
+# ingress-ready node, which infra/kind/cluster.yaml maps to the host. On AWS (ADR 0014) it sits
+# behind a Network Load Balancer on the Elastic IPs that infra/terraform reserves.
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 {{ include "forge.meta" (list "traefik" "0") }}
@@ -14,12 +15,14 @@ spec:
     targetRevision: {{ .Values.versions.traefik }}
     helm:
       valuesObject:
+        {{- if ne .Values.cloud.provider "aws" }}
         nodeSelector:
           ingress-ready: "true"
         tolerations:
           - key: node-role.kubernetes.io/control-plane
             operator: Exists
             effect: NoSchedule
+        {{- end }}
         # Two pods cannot hold the same hostPort, so replace instead of surge.
         updateStrategy:
           type: RollingUpdate
@@ -28,7 +31,9 @@ spec:
             maxSurge: 0
         ports:
           web:
+            {{- if ne .Values.cloud.provider "aws" }}
             hostPort: 80
+            {{- end }}
             http:
               redirections:
                 entryPoint:
@@ -36,11 +41,33 @@ spec:
                   scheme: https
                   permanent: true
           websecure:
+            {{- if ne .Values.cloud.provider "aws" }}
             hostPort: 443
+            {{- else }}
+            expose:
+              default: true # an empty map here would disable the entry point
+            {{- end }}
         # Pods reach *.{{ .Values.domain }} through this Service (CoreDNS rewrite, ADR 0002).
         service:
+          {{- if eq .Values.cloud.provider "aws" }}
+          # Internet-facing NLB from the AWS Load Balancer Controller on the reserved Elastic
+          # IPs, so the sslip.io domain is known before the load balancer exists.
+          annotations:
+            service.beta.kubernetes.io/aws-load-balancer-type: external
+            service.beta.kubernetes.io/aws-load-balancer-scheme: internet-facing
+            service.beta.kubernetes.io/aws-load-balancer-nlb-target-type: ip
+            service.beta.kubernetes.io/aws-load-balancer-subnets: {{ required "cloud.ingress.subnets" .Values.cloud.ingress.subnets | quote }}
+            service.beta.kubernetes.io/aws-load-balancer-eip-allocations: {{ required "cloud.ingress.eipAllocations" .Values.cloud.ingress.eipAllocations | quote }}
+            service.beta.kubernetes.io/aws-load-balancer-attributes: load_balancing.cross_zone.enabled=true
+          spec:
+            type: LoadBalancer
+            # Only the operator's addresses reach the ingress (the admin consoles included).
+            loadBalancerSourceRanges:
+              {{- toYaml (required "cloud.ingress.sourceRanges" .Values.cloud.ingress.sourceRanges) | nindent 14 }}
+          {{- else }}
           spec:
             type: ClusterIP
+          {{- end }}
         ingressClass:
           enabled: true
           isDefaultClass: true

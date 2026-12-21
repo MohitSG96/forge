@@ -5,6 +5,8 @@ description: Record an architecture decision record (ADR) in docs/adr/. Use when
 
 # New ADR
 
+Delegate the write-up to the `docs-writer` agent when running as the main session.
+
 1. List `docs/adr/` and take the next 4-digit number (`0001`, `0002`, ...).
 2. Copy `docs/adr/0000-template.md` to `docs/adr/NNNN-<kebab-title>.md`.
 3. Fill in: Status (`Proposed` unless the user has decided), Date (today, ISO), Context

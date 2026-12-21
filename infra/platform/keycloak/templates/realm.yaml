@@ -37,12 +37,15 @@ spec:
     sslRequired: external
     registrationAllowed: false
     loginWithEmailAllowed: true
+    bruteForceProtected: true
     groups:
       - name: platform
       - name: team-orders
     users:
       - username: demo
-        email: demo@{{ .Values.domain }}
+        # Fixed, not demo@<domain>: the portal signs in by matching this email to the User
+        # entity in portal/catalog/org.yaml, which is baked into the image (ADR 0014).
+        email: demo@forge.localtest.me
         firstName: Demo
         lastName: Developer
         enabled: true

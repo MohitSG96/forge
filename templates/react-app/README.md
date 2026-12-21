@@ -58,7 +58,7 @@ and `/`, web origin, post-logout redirects allowed to those URIs, client roles
   rendering. One image runs in every environment, nothing is templated at container start (the
   root filesystem stays read-only), and a checksum annotation rolls config changes out through
   the canary like a new image. The image carries `public/config.json` as a default for
-  `podman run`.
+  `docker run`.
 - **Canary without analysis.** The platform's `forge-http-health` reads the contract metrics
   (`http_requests_total`, `http_request_duration_seconds`), which a static site does not emit;
   with "no data counts as a pass" it would always pass and give false confidence. Traefik's
@@ -82,7 +82,7 @@ backend start`; the Keycloak and GitOps steps only log what they would do):
 node scripts/render-template.mjs templates/react-app /tmp/out my-web   # scaffolder dry-run API
 cd /tmp/out
 pnpm install --frozen-lockfile && pnpm lint && pnpm test && pnpm build
-podman build -t my-web . && podman run --rm -d -p 8080:8080 --read-only --tmpfs /tmp \
+docker build -t my-web . && docker run --rm -d -p 8080:8080 --read-only --tmpfs /tmp \
   --user 10001:10001 --cap-drop ALL --security-opt no-new-privileges my-web
 curl 127.0.0.1:8080/healthz && curl 127.0.0.1:8080/config.json   # IPv4 listener
 helm lint charts/my-web

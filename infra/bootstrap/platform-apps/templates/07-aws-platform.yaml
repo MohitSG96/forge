@@ -1,0 +1,21 @@
+{{- if eq .Values.cloud.provider "aws" }}
+# Wave 0, cloud mode only (ADR 0014): gp3 default StorageClass, the Secrets Manager
+# ClusterSecretStore and the ExternalSecrets for the platform's credentials.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+{{ include "forge.meta" (list "aws-platform" "0") }}
+spec:
+  project: default
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: external-secrets
+  source:
+    repoURL: {{ .Values.repoURL }}
+    targetRevision: {{ .Values.targetRevision }}
+    path: infra/platform/aws
+    helm:
+      valuesObject:
+        region: {{ required "cloud.region" .Values.cloud.region }}
+        secretsPrefix: {{ .Values.cloud.secretsPrefix }}
+  {{- include "forge.syncPolicy" . | nindent 2 }}
+{{- end }}

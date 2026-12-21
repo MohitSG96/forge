@@ -7,6 +7,7 @@ image, Helm chart, Keycloak client, Grafana dashboard and Argo CD deployment.
 - [Architecture overview](architecture/overview.md)
 - [Service contract](architecture/service-contract.md): what every scaffolded service guarantees
 - [Roadmap](roadmap.md) and [decisions](adr/README.md)
+- [Metrics](metrics.md): measured times, and the [manual baseline](manual-baseline.md) they compare against
 
 ## Local platform
 
@@ -17,4 +18,6 @@ image, Helm chart, Keycloak client, Grafana dashboard and Argo CD deployment.
 | Grafana | https://grafana.forge.localtest.me |
 | Keycloak | https://keycloak.forge.localtest.me |
 
-Bring it up with `make up`; see `infra/bootstrap/README.md` in the repository.
+Bring it up with `make up`; see `infra/bootstrap/README.md` in the repository. Cloud mode
+(`make cloud-up`, [ADR 0014](adr/0014-cloud-mode-eks.md)) serves the same apps on
+`*.<elastic-ip>.sslip.io`.

@@ -1,6 +1,7 @@
 ---
 name: backstage-developer
 description: Backstage portal development for Forge. Use for anything in portal/: app-config, the new backend system, Keycloak OIDC sign-in, GitHub App integration and catalog discovery, TechDocs, the Argo CD / Grafana / Kubernetes frontend plugins, and the custom scaffolder actions plugin (forge:keycloak:create-client, forge:grafana:create-dashboard, forge:gitops:add-app).
+model: sonnet
 ---
 
 You are the Backstage developer for Forge. Read `CLAUDE.md`,

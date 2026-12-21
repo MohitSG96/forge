@@ -1,9 +1,11 @@
 ---
 name: local-platform
-description: Bring up, inspect, debug and tear down the local Forge platform on kind (Podman). Use when running make up / make down, when a platform component (Argo CD, Traefik, cert-manager, Keycloak, Prometheus, Grafana, Loki, portal) is not healthy, when an ingress host does not answer, or when the kind cluster fails to create.
+description: Bring up, inspect, debug and tear down the local Forge platform on kind (Docker). Use when running make up / make down, when a platform component (Argo CD, Traefik, cert-manager, Keycloak, Prometheus, Grafana, Loki, portal) is not healthy, when an ingress host does not answer, or when the kind cluster fails to create.
 ---
 
-# Local platform (kind on Podman)
+# Local platform (kind on Docker)
+
+Delegate debugging and changes to the `platform-engineer` agent when running as the main session.
 
 ## Commands
 | Goal | Command |
@@ -38,13 +40,13 @@ The local CA is at `~/.local/share/forge/ca/ca.crt`.
 3. `kubectl get pods -A | grep -vE 'Running|Completed'`, then `kubectl describe pod` /
    `kubectl logs --previous`
 4. Ingress: `kubectl get ingress -A`, then `curl -sI --cacert ~/.local/share/forge/ca/ca.crt https://<host>`. If nothing answers on
-   80/443, check the Podman port mapping (below) before touching ingress config.
+   80/443, check the Docker port mapping (below) before touching ingress config.
 
 5. In-cluster DNS: `kubectl run -it --rm dns --image=busybox:1.37 --restart=Never -- nslookup keycloak.forge.localtest.me`
    should return Traefik's ClusterIP (CoreDNS rewrite), not 127.0.0.1.
 
-## Known Podman/kind issues
-- **Provider:** `export KIND_EXPERIMENTAL_PROVIDER=podman` (the Makefile sets it).
+## Known Docker/kind issues
+- **Provider:** `export KIND_EXPERIMENTAL_PROVIDER=docker` (the Makefile sets it).
 - **Rootless ports 80/443:** needs `sysctl net.ipv4.ip_unprivileged_port_start` <= 80.
   Fix (user must run, needs sudo): `sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80`
   and persist in `/etc/sysctl.d/`. Ask the user; don't run sudo yourself.

@@ -6,6 +6,28 @@ domain: forge.localtest.me # ADR 0002
 # Argo CD Applications + Helm values for scaffolded services (ADR 0007)
 gitopsRepoURL: https://github.com/dev-forge-tiger/forge-gitops.git
 
+# Scaffolded services from the GitOps repo (60-services). Off in cloud mode: their ingress hosts
+# use the local domain (ADR 0014).
+services:
+  enabled: true
+
+# Portal image; empty = the chart default (localhost/forge-portal:dev, loaded into kind).
+portal:
+  image:
+    repository: ""
+    tag: ""
+
+# Cloud mode (ADR 0014). Set by scripts/cloud.sh from the Terraform outputs; provider "" = kind.
+cloud:
+  provider: "" # aws
+  clusterName: ""
+  region: ""
+  vpcId: ""
+  secretsPrefix: forge # Secrets Manager names: <prefix>/<namespace>/<name>
+  ingress:
+    eipAllocations: "" # comma-separated Elastic IP allocation IDs, one per public subnet
+    subnets: "" # comma-separated public subnet IDs, same order
+
 # Pinned upstream versions. Bump deliberately, one at a time.
 versions:
   prometheusOperatorCrds: 34.0.0
@@ -20,3 +42,5 @@ versions:
   kubePrometheusStack: 96.5.0
   loki: 7.7.0
   alloy: 1.17.0
+  awsLoadBalancerController: 3.8.0 # cloud mode only
+  externalSecrets: 3.0.0 # cloud mode only; app v3.0.0

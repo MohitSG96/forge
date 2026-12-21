@@ -7,8 +7,8 @@ CLUSTER_NAME ?= forge
 KIND_CONFIG  ?= infra/kind/cluster.yaml
 KUBE_CONTEXT := kind-$(CLUSTER_NAME)
 
-# The dev machine runs Podman; override with KIND_EXPERIMENTAL_PROVIDER=docker if needed.
-export KIND_EXPERIMENTAL_PROVIDER ?= podman
+# kind uses the docker CLI. On the dev machine `docker` is an alias for Podman.
+export KIND_EXPERIMENTAL_PROVIDER ?= docker
 
 .PHONY: help
 help: ## Show targets
@@ -49,6 +49,19 @@ lint: ## Offline checks: helm lint, render every platform chart, kubeconform
 .PHONY: down
 down: ## Delete the kind cluster
 	kind delete cluster --name '$(CLUSTER_NAME)'
+
+.PHONY: cloud-plan cloud-up cloud-down cloud-status
+cloud-plan: ## AWS: terraform plan for VPC/EKS/IAM (ADR 0014; needs `aws login`)
+	@scripts/cloud.sh plan
+
+cloud-up: ## AWS: create EKS with Terraform and bootstrap the platform on it (costs money while up)
+	@scripts/cloud.sh up
+
+cloud-down: ## AWS: remove the platform's load balancer and volumes, then terraform destroy
+	@scripts/cloud.sh down
+
+cloud-status: ## AWS: cluster, Argo CD apps and URLs
+	@scripts/cloud.sh status
 
 .PHONY: demo
 demo: ## Run the demo flow (see docs/demo-script.md)

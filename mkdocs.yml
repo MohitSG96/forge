@@ -24,5 +24,8 @@ nav:
       - 0011 Supply chain: adr/0011-supply-chain-signing-and-admission.md
       - 0012 Promotion and canaries: adr/0012-promotion-and-canary-rollouts.md
       - 0013 Release models: adr/0013-release-models-tags-and-release-branches.md
+      - 0014 Cloud mode: adr/0014-cloud-mode-eks.md
   - Demo script: demo-script.md
-  - Metrics: metrics.md
+  - Metrics:
+      - Measured: metrics.md
+      - Manual baseline: manual-baseline.md

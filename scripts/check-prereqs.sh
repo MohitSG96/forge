@@ -29,10 +29,10 @@ else
   printf '  MISS  %s (kind provider)\n' "$provider"; missing=1
 fi
 
-if [[ $provider == podman ]] && podman info --format '{{.Host.Security.Rootless}}' 2>/dev/null | grep -q true; then
+if [[ $provider == docker ]] && docker info --format '{{.Host.Security.Rootless}}' 2>/dev/null | grep -q true; then
   port_start=$(sysctl -n net.ipv4.ip_unprivileged_port_start 2>/dev/null || echo 1024)
   if (( port_start > 80 )); then
-    echo "  warn  rootless podman cannot bind 80/443 (ip_unprivileged_port_start=$port_start)."
+    echo "  warn  rootless docker cannot bind 80/443 (ip_unprivileged_port_start=$port_start)."
     echo "        Fix: sudo sysctl -w net.ipv4.ip_unprivileged_port_start=80"
   fi
 fi
