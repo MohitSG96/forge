@@ -75,7 +75,7 @@ Kubernetes Secret and nothing else.
 - [ ] Portal secrets endpoint: values go to a K8s Secret (local) or Secrets Manager (cloud), never to the scaffolder task, logs or git ([ADR 0017](adr/0017-byo-secrets-intake.md))
 
 ## Week 8: "Use my image" + monitoring baseline
-Done when a prebuilt image from a team registry runs in `<team>-dev` with RED metrics, logs and
+Done when a prebuilt image from a team registry runs in `byo-<team>-dev` with RED metrics, logs and
 a health probe in Grafana, with no change to the app's code.
 - [ ] `byo-app` template (service kind): git URL, image, port, health paths, `.env` intake per environment
 - [ ] `forge:gitops:add-app` works with any git host (PR on GitHub, GitLab and Bitbucket; branch push elsewhere)

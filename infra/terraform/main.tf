@@ -133,6 +133,113 @@ module "external_secrets_pod_identity" {
   }
 }
 
+# The portal secrets endpoint (ADR 0017) writes BYO team secrets to Secrets Manager as
+# <name>/byo-<team>-<env>/<secret>. Write-only: there is no GetSecretValue, so a value can never
+# be read back. The portal tags every secret it creates with app.kubernetes.io/managed-by =
+# forge-secrets (and forge.dev/team), and may only write secrets that carry that tag, so it can
+# never touch a secret it did not create. CreateSecret cannot be limited by resource ARN, so it is
+# limited by the requested name and tags instead. KMS rights are added only when a customer-managed
+# key is set.
+data "aws_caller_identity" "current" {}
+
+locals {
+  byo_secret_arn   = "arn:aws:secretsmanager:${var.region}:${data.aws_caller_identity.current.account_id}:secret:${var.name}/byo-*/*"
+  byo_secret_name  = "${var.name}/byo-*/*"
+  byo_managed_by   = "forge-secrets"
+  byo_allowed_tags = ["app.kubernetes.io/managed-by", "forge.dev/team"] # the tags stores/aws.ts sets
+}
+
+module "portal_pod_identity" {
+  source  = "terraform-aws-modules/eks-pod-identity/aws"
+  version = "2.12.0"
+
+  name = "${var.name}-portal"
+
+  policy_statements = merge(
+    {
+      byo_secrets_write = {
+        sid       = "ByoSecretsWrite"
+        effect    = "Allow"
+        actions   = ["secretsmanager:PutSecretValue"]
+        resources = [local.byo_secret_arn]
+        condition = [{
+          test     = "StringEquals"
+          variable = "aws:ResourceTag/app.kubernetes.io/managed-by"
+          values   = [local.byo_managed_by]
+        }]
+      }
+      # DescribeSecret has no tag condition: for a secret that does not exist yet, a conditioned
+      # Describe would return AccessDenied instead of ResourceNotFound, and the portal would never
+      # reach CreateSecret. It returns metadata only, never a value. NOTE: confirm this behaviour
+      # against real Secrets Manager (not testable offline).
+      byo_secrets_describe = {
+        sid       = "ByoSecretsDescribe"
+        effect    = "Allow"
+        actions   = ["secretsmanager:DescribeSecret"]
+        resources = [local.byo_secret_arn]
+      }
+      byo_secrets_create = {
+        sid       = "ByoSecretsCreate"
+        effect    = "Allow"
+        actions   = ["secretsmanager:CreateSecret"]
+        resources = ["*"]
+        condition = [
+          {
+            test     = "StringLike"
+            variable = "secretsmanager:Name"
+            values   = [local.byo_secret_name]
+          },
+          {
+            test     = "StringEquals"
+            variable = "aws:RequestTag/app.kubernetes.io/managed-by"
+            values   = [local.byo_managed_by]
+          },
+          {
+            test     = "ForAllValues:StringEquals"
+            variable = "aws:TagKeys"
+            values   = local.byo_allowed_tags
+          },
+        ]
+      }
+      # CreateSecret with tags is also authorised as TagResource, on the new secret.
+      byo_secrets_tag = {
+        sid       = "ByoSecretsTag"
+        effect    = "Allow"
+        actions   = ["secretsmanager:TagResource"]
+        resources = [local.byo_secret_arn]
+        condition = [
+          {
+            test     = "StringEquals"
+            variable = "aws:RequestTag/app.kubernetes.io/managed-by"
+            values   = [local.byo_managed_by]
+          },
+          {
+            test     = "ForAllValues:StringEquals"
+            variable = "aws:TagKeys"
+            values   = local.byo_allowed_tags
+          },
+        ]
+      }
+    },
+    var.secrets_kms_key_arn == null ? {} : {
+      byo_secrets_kms = {
+        sid       = "ByoSecretsKms"
+        effect    = "Allow"
+        actions   = ["kms:Encrypt", "kms:GenerateDataKey"]
+        resources = [var.secrets_kms_key_arn]
+      }
+    }
+  )
+
+  associations = {
+    this = {
+      cluster_name    = module.eks.cluster_name
+      namespace       = "portal"
+      service_account = "forge-portal"
+    }
+  }
+}
+
 # --- Ingress address --------------------------------------------------------------------------
 # One Elastic IP per public subnet, attached to Traefik's Network Load Balancer by the AWS Load
 # Balancer Controller. The first one names the platform: <ip-with-dashes>.sslip.io resolves to

@@ -108,3 +108,9 @@ forge:
   gitops:
     repoUrl: github.com?owner=dev-forge-tiger&repo=forge-gitops
     defaultBranch: main
+  # Secrets intake (plugins/forge-secrets-backend, ADR 0017). kubernetes (local) or aws (cloud).
+  secrets:
+    store: ${FORGE_SECRETS_STORE:-kubernetes}
+    platformGroup: platform
+    aws:
+      prefix: ${FORGE_SECRETS_PREFIX:-forge}

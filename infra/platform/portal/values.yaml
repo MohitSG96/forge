@@ -17,3 +17,7 @@ database:
   instances: 1
   storage: 2Gi
   imageName: ghcr.io/cloudnative-pg/postgresql:16.16-202612140810-minimal-trixie # design: PostgreSQL 16
+
+# Cloud mode only (set by platform-apps from the cloud: block): {store: aws, prefix, region}.
+# Empty = local mode, where team secrets are written to Kubernetes Secrets.
+secrets: {}

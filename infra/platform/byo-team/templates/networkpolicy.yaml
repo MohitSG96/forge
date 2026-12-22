@@ -1,0 +1,50 @@
+# Ingress default deny; allow the same namespace, Traefik and monitoring. Egress is open (ADR 0018).
+{{- range $env := list "dev" "prod" "build" }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: forge-default
+  namespace: byo-{{ $.Values.team }}-{{ $env }}
+  labels:
+    {{- include "byo.labels" $ | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector: {}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $.Values.traefikNamespace }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $.Values.monitoringNamespace }}
+---
+# The CloudNativePG operator reads each database instance's status endpoint (TCP 8000). It does
+# not connect to PostgreSQL (5432): replicas and apps are in the same namespace. Policies add up,
+# so this only opens port 8000 on CNPG pods.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: forge-cnpg-operator
+  namespace: byo-{{ $.Values.team }}-{{ $env }}
+  labels:
+    {{- include "byo.labels" $ | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  podSelector:
+    matchExpressions:
+      - { key: cnpg.io/cluster, operator: Exists }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ $.Values.cnpgNamespace }}
+      ports:
+        - { protocol: TCP, port: 8000 }
+{{- end }}

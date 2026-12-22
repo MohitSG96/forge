@@ -56,3 +56,9 @@ variable "platform_secrets" {
     "kyverno/ghcr-pull",
   ]
 }
+
+variable "secrets_kms_key_arn" {
+  description = "Customer-managed KMS key that encrypts the BYO team secrets in Secrets Manager. null = the AWS-managed aws/secretsmanager key, which needs no extra IAM."
+  type        = string
+  default     = null
+}

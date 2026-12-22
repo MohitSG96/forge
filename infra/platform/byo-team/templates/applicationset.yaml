@@ -1,0 +1,61 @@
+# <team>-apps: every <env>/<name>/config.yaml in the team's GitOps repo becomes the Application
+# <team>--<name>-<env> (a double dash: team names cannot contain one, so the split is unambiguous). The chart is the shared charts/forge-app from the Forge repo; the values
+# come from <env>/<name>/values.yaml in the team's repo. Unlike "services", the chart repo is fixed
+# and not named in config.yaml.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: {{ .Values.team }}-apps
+  namespace: argocd
+  labels:
+    {{- include "byo.labels" . | nindent 4 }}
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: {{ .Values.gitopsRepoURL | quote }}
+        revision: HEAD
+        files:
+          - path: "*/*/config.yaml"
+  template:
+    metadata:
+      name: '{{ .Values.team }}--{{`{{ .name }}`}}-{{`{{ index .path.segments 0 }}`}}'
+      labels:
+        forge.dev/team: {{ .Values.team | quote }}
+        forge.dev/service: {{`'{{ .name }}'`}}
+        forge.dev/env: {{`'{{ index .path.segments 0 }}'`}}
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io/foreground
+    spec:
+      project: byo-{{ .Values.team }}
+      sources:
+        - repoURL: {{ .Values.forge.repoURL | quote }}
+          targetRevision: {{ .Values.forge.revision | quote }}
+          path: {{ .Values.forge.chartPath | quote }}
+          helm:
+            releaseName: {{`'{{ .name }}'`}}
+            parameters:
+              # Parameters beat every values file, so a team cannot change its own team or
+              # domain; forge-app checks its ingress host against them.
+              - name: team
+                value: {{ .Values.team | quote }}
+              - name: domain
+                value: {{ .Values.domain | quote }}
+            valueFiles:
+              - {{`'$values/{{ .path.path }}/values.yaml'`}}
+        - repoURL: {{ .Values.gitopsRepoURL | quote }}
+          targetRevision: HEAD
+          ref: values
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: 'byo-{{ .Values.team }}-{{`{{ index .path.segments 0 }}`}}'
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        retry:
+          limit: 5
+          backoff: { duration: 10s, factor: 2, maxDuration: 3m }
+        syncOptions:
+          - ServerSideApply=true

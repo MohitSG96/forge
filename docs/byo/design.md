@@ -1,6 +1,9 @@
 # BYO design
 
-- **Status:** Proposed. Planned for weeks 7 to 12. Nothing here is built yet.
+- **Status:** Proposed. Planned for weeks 7 to 12. Week 7 code (install values, the `byo-team`
+  chart and ApplicationSet, the `forge-app` chart, the secrets plugin, the policies) is on branch
+  `week-7-byo-foundation`, not merged. The CEL policies are not yet tested on a cluster. Later
+  weeks are not built.
 - **Overview:** [Bring your own apps](index.md)
 - **Decisions:** [0015](../adr/0015-byo-apps-and-tiered-contract.md) to [0019](../adr/0019-portal-health-cards-and-grafana-viewer-token.md)
 
@@ -25,11 +28,17 @@ Self-installed copies and the shared instance use the same chart. The difference
 
 | Key | Meaning |
 |---|---|
-| `domain` | Base domain for ingress hosts |
+| `domain` | Base domain for ingress hosts. Empty means the top-level domain set by `scripts/bootstrap.sh`. |
 | `forgeOrg` | Git org where Forge's own repos live |
-| `forgeConfigRepo` | Repo with `teams/*.yaml` and install-wide settings |
-| `registry` | Default OCI registry for Forge's own images |
-| `cosign` | Name of the signing key Secret (local) or a KMS key ARN (cloud) |
+| `forgeConfigRepo` | Repo with `teams/*.yaml`. Empty means this repo, at its tracked revision. |
+| `registry` | Default OCI registry for Forge's own images. Defined now; used from week 9. |
+| `cosign` | Name of the signing key Secret (local) or a KMS key ARN (cloud). Defined now; used from week 9. |
+
+A separate `byoTeams.enabled` switch turns the team ApplicationSet on or off.
+
+`FORGE_PLATFORM_VALUES` names a values file. `scripts/lib/merge-values.py` deep-merges it into the
+generated root values, and the file wins on conflicts. An install can therefore override `install.*`
+without writing a duplicate key.
 
 The hardcoded `dev-forge-tiger` values are replaced by these keys in the AppProject,
 `gitopsRepoURL`, the portal `app-config*.yaml` files and `scripts/bootstrap.sh`. Existing golden
@@ -40,20 +49,49 @@ paths keep working with the current values.
 Onboarding happens once per team. It is separate from registering an app. The platform team
 gates it.
 
-1. A portal action opens a PR that adds `teams/<team>.yaml` to the Forge config repo. The
-   fields are the GitOps repo URL, the allowed source repo patterns, the registry and a quota size.
-   The field names may change in week 7.
+1. A portal action opens a PR that adds `teams/<team>.yaml` to the Forge config repo. The file
+   has five fields: `name`, `gitopsRepoURL`, `sourcePatterns` (a list), `registry` and `quota`
+   (`small`, `medium` or `large`). Example: `teams/acme.example.yaml`. The format is described in
+   `teams/README.md`.
 2. The platform team reviews and merges the PR.
-3. A new ApplicationSet, `infra/bootstrap/platform-apps/templates/61-byo-teams.yaml`, reads
-   `teams/*.yaml` with a git generator. For each team it renders the chart
-   `infra/platform/byo-team/`:
-   - Namespaces `<team>-dev`, `<team>-prod` and `<team>-build`, with ResourceQuota and LimitRange
+3. The ApplicationSet `byo-teams` (`infra/bootstrap/platform-apps/templates/61-byo-teams.yaml`) reads
+   `teams/*.yaml` with a git generator. It skips `teams/*.example.yaml`. For each team it creates
+   the Application `byo-team-<team>`, which renders the chart `infra/platform/byo-team/`:
+   - Namespaces `byo-<team>-dev`, `byo-<team>-prod` and `byo-<team>-build`, with ResourceQuota and
+     LimitRange. They carry the labels `app.kubernetes.io/managed-by: forge-byo-team` and
+     `forge.dev/team`, and the annotation `forge.dev/domain`. They carry `Delete=false`, so
+     removing a team file leaves them in place.
    - A NetworkPolicy: default deny on ingress, allowing Traefik, monitoring and the same namespace. Egress is open.
-   - An AppProject `<team>`: `sourceRepos` are the team's patterns plus the Forge chart repo; `destinations` are its namespaces
-   - An ApplicationSet `<team>-apps` with a git generator on `*/*/config.yaml` in the team's GitOps repo
-   - A ServiceAccount in `<team>-build` for Argo Workflows
-4. A portal action writes the Argo CD repository credentials as Secrets in the `argocd`
-   namespace, labelled with `project: <team>`. Only that team's project can use them.
+   - An AppProject `byo-<team>`. Its `sourceRepos` are the team's source patterns, the Forge chart
+     repo and the team's GitOps repo (the GitOps repo is needed as a values source). Its destinations
+     are the team's namespaces. Its cluster-scoped whitelist is empty. It blacklists NetworkPolicy,
+     ResourceQuota, LimitRange, Role and RoleBinding, so a team cannot remove its own default deny or
+     quota, and cannot create RBAC. The platform's portal Role comes from the `byo-team-<team>`
+     Application in the platform's own project, not from the team project. The project is named
+     `byo-<team>` so that a team file cannot overwrite platform projects such as `default` or `services`.
+   - An ApplicationSet `<team>-apps` in project `byo-<team>`, with a git generator on the team's
+     GitOps repo. Application names are `<team>--<name>-<env>`, because Argo CD Application names are
+     global. The `--` separator is reserved: a team name cannot contain `--`, and the chart fails if a
+     release name contains `--`.
+   - A second NetworkPolicy, `forge-cnpg-operator`, in each team namespace. It lets the CloudNativePG
+     operator (namespace from the `cnpgNamespace` value, default `cnpg-system`) reach pods labelled
+     `cnpg.io/cluster` on TCP 8000. Port 5432 is not opened. This port is to be confirmed live.
+   - A ServiceAccount in `byo-<team>-build` for Argo Workflows.
+4. The golden-path `services` AppProject denies the `!byo-*` namespaces and blacklists
+   NetworkPolicy, Role and RoleBinding. Golden-path services therefore cannot land in a team
+   namespace. Without the deny, the `*-dev` glob would match `byo-<team>-dev`. The deny covers the
+   in-cluster server URL only.
+5. Team names cannot start with `byo-`.
+6. The config repo defaults to this repo (the `teams/` folder, at its tracked revision).
+   `install.forgeConfigRepo` overrides it.
+7. A portal action writes the Argo CD repository credentials as Secrets in the `argocd`
+   namespace, labelled with `project: byo-<team>`. Only that team's project can use them.
+
+Checks on team files, run by `scripts/lib/check-teams.py` in `make lint`:
+
+- `name` must equal the file name.
+- `sourcePatterns` need a literal host and org. A pattern such as `https://*` or `https://github.com/*` is rejected.
+- `gitopsRepoURL` is an exact URL with no wildcard, and it is unique across teams.
 
 Tenancy rules are in [ADR 0018](../adr/0018-team-tenancy-and-onboarding.md) and
 [Security](security.md).
@@ -65,32 +103,57 @@ a copied chart per app.
 
 | Value | Purpose |
 |---|---|
-| `kind` | `service` or `static` (micro-frontend or SPA) |
-| `image` | Repository plus digest or tag |
-| `port` | Container port |
+| `kind` | `service` or `static` (micro-frontend or SPA). `static` renders an nginx `default.conf` (the image must be nginx-unprivileged style, with a `/healthz` location and an optional SPA fallback) and forbids `migration`, `database.cnpg`, `oidc` and `metrics.path`. `static.root` is checked for `..`. |
+| `image` | `repository` plus a `tag` or a `digest`. Required. |
+| `port` | Container port, 1024 or higher. Required. |
+| `team`, `system` | Labels and catalog metadata. `team` and `domain` are set as platform Helm parameters and override the team's values. |
+| `writablePaths` | Extra paths the app may write to, besides `/tmp`. `..` is rejected. |
+| `imagePullSecrets` | Pull secret names. Default `[]`. `ghcr-pull` is denied. |
 | `probes.livenessPath` | Liveness and health path |
 | `probes.readinessPath` | Readiness path. Defaults to the liveness path. |
-| `env` | Plain environment values |
-| `envFromSecret` | Names of Kubernetes Secrets to load as environment |
-| `configFiles` | Path and content pairs, mounted from a ConfigMap (used for gateway route tables) |
+| `env` | Plain environment values. The names `PORT`, `NODE_EXTRA_CA_CERTS`, `DATABASE_URL`, `OIDC_ISSUER_URL` and `OIDC_AUDIENCE` are reserved and rejected. |
+| `envFromSecret` | Names of Kubernetes Secrets to load as environment. `ghcr-pull` is denied. |
+| `configFiles` | Path and content pairs, mounted from a ConfigMap (used for gateway route tables). Paths cannot be under `/tmp` or `/etc/forge-ca`, and `..` is rejected. |
 | `ingress` | Host and path rules on the team's API host, as a Traefik IngressRoute |
-| `migration.command` | Runs as an Argo CD PreSync Job |
-| `database.cnpg.enabled` | Creates a CloudNativePG cluster (opt-in) |
-| `oidc` | Keycloak client settings (opt-in) |
+| `migration.command` | Without CNPG: an Argo CD PreSync Job. With CNPG: a Sync hook in wave 0, after the Cluster is healthy (see below). It mounts only `/tmp`, `forge-ca` and the writable paths. |
+| `database.cnpg.enabled` | Creates a CloudNativePG cluster (opt-in). The Cluster is never an Argo CD hook. It has sync-wave -1 and `Prune=false,Delete=false`, so a deploy cannot delete the database. With CNPG, the migration Job is a Sync hook in wave 0 (`BeforeHookCreation`, `backoffLimit: 3`), after the Cluster is healthy. The Rollout is wave 1. |
+| `oidc` | Keycloak client settings (opt-in). Setting it adds `OIDC_ISSUER_URL` and `OIDC_AUDIENCE`. |
 | `metrics.path` | Optional ServiceMonitor, only if the app declares `/metrics` |
-| `probe.enabled` | Creates a blackbox `Probe` on the health path (on by default) |
+| `probe.enabled` | Creates a blackbox `Probe` on the health path (on by default). Skipped if the Probe CRD is absent. The probe prober is fixed by the platform; the chart no longer takes a `probe.prober` value. |
 
-The chart uses a Rollout with a canary. Analysis uses a ClusterAnalysisTemplate,
-`forge-ingress-health`, built on Traefik's `traefik_service_requests_total` and duration metrics
-by service. It runs only when the app has an ingress. Apps without one run without analysis.
+The ServiceMonitor is skipped in the same way when its CRD is absent.
+
+The chart uses a Rollout with a canary. `rollout.analysis.template` is limited to
+`forge-http-health` or `forge-ingress-health`. The analysis arguments are limited to `interval`,
+`rate-window` (durations), `count` and `failure-limit` (integers), and `max-error-ratio` and
+`max-p95-seconds` (numbers). `forge-ingress-health` is built on Traefik's
+`traefik_service_requests_total` and duration metrics. It judges the whole Service. It does not
+split by path, so there is no traffic router and no per-path strip-prefix Middleware. It runs only
+when the app has an ingress.
+
+### Hosts
+
+- `ingress.host` must equal `<team>.<domain>` or end with `.<team>.<domain>`.
+- `ingress.tls.clusterIssuer` is not configurable. It is pinned to the platform issuer
+  (`forge-local-ca` locally).
+- A Kyverno ValidatingPolicy, `forge-byo-hosts` (`infra/platform/kyverno/byo-hosts.yaml`), denies
+  IngressRoute, IngressRouteTCP, Ingress, Gateway API HTTPRoute and TLSRoute, and Certificate objects
+  in byo namespaces whose hosts fall outside `<team>.<domain>`. An IngressRouteTCP `HostSNI` must be
+  inside `<team>.<domain>`, and `HostSNI(`*`)` is rejected. An HTTPRoute or TLSRoute must set
+  `spec.hostnames`, and each name must be inside the team domain. IngressRoute rules must be `Host(`h`)`, optionally `&& PathPrefix(...)`.
+  Certificates may set only `dnsNames` and `commonName`.
+- **Not yet tested on a cluster.** The CEL policies are written but have not been run against a
+  live cluster.
 
 The security defaults match the [service contract](../architecture/service-contract.md):
 non-root, read-only root filesystem, `/tmp` as an emptyDir, and resource limits. `NODE_EXTRA_CA_CERTS`
 is set from the `forge-ca` bundle.
 
-`values.schema.json` sits next to the chart. Helm enforces it on `lint`, `template` and `install`.
-The portal form validates against the same file, so both reject the same input. Helm lint and
-`helm template | kubeconform` run in `scripts/lint-platform.sh` and `make lint`.
+`values.schema.json` is strict (`additionalProperties: false`). It requires `kind`,
+`image.repository`, `port` and a `tag` or `digest`. Helm enforces it on `lint`, `template` and
+`install`. Checks run in `make lint`: `helm lint` and `helm template | kubeconform` on four value
+permutations, and 14 invalid-value cases that the chart must reject. The portal form is planned to
+validate against the same file.
 
 ## 4. Portal: "Bring your own app" template and actions
 
@@ -110,11 +173,24 @@ The custom field extensions live in `portal/packages/app/src/modules/`.
 
 ### Secrets endpoint
 
-A backend route, `POST /api/forge-secrets/:team/:name`, in the portal backend. The caller must
-belong to the team. The values go straight to a K8s Secret (local) or AWS Secrets Manager
-(cloud). Nothing is logged. Nothing is returned. The response is a reference name only. The
-template receives only that reference. Details are in [Security](security.md) and
-[ADR 0017](../adr/0017-byo-secrets-intake.md).
+A backend plugin, `portal/plugins/forge-secrets-backend`, with two routes:
+
+| Route | Does |
+|---|---|
+| `POST /api/forge-secrets/:team/:name?env=dev\|prod` | Stores the values. The body is only `{values}`. `env` defaults to `dev`. |
+| `GET /api/forge-secrets/:team/:name/status?env=dev\|prod` | Returns `{exists, updatedAt}` only |
+
+The POST response is `{reference, keys, namespace}`. Key names come back. No values are returned.
+The namespace is `byo-<team>-<env>`, and the Secret is named `<name>`.
+
+The caller must be a user who is a direct member of the catalog group `group:default/<team>`
+(no inheritance from child groups), or a user in the platform group, which may write for any team.
+The body is parsed by hand, so a parse error cannot echo the input. A canary test checks that
+values never reach logs, errors or responses.
+
+The values go straight to a K8s Secret (local) or AWS Secrets Manager (cloud), chosen by
+`forge.secrets.store`. The template receives only the reference. Details are in
+[Security](security.md) and [ADR 0017](../adr/0017-byo-secrets-intake.md).
 
 ### Actions
 
@@ -154,17 +230,17 @@ Brought-in repos are built in the cluster, with no CI in the team's repo. See
 ```mermaid
 flowchart LR
   user["Portal user"] --> form["Portal form: byo-app template"]
-  form --> secrets["Secrets endpoint POST /api/forge-secrets/#lt;team#gt;/#lt;name#gt;"]
-  secrets --> k8s["K8s Secret in #lt;team#gt;-dev (local)"]
-  secrets --> sm["AWS Secrets Manager + ExternalSecret (cloud)"]
+  form --> secrets["Secrets endpoint POST /api/forge-secrets/#lt;team#gt;/#lt;name#gt;?env=#lt;env#gt;"]
+  secrets --> k8s["K8s Secret #lt;name#gt; in byo-#lt;team#gt;-#lt;env#gt; (local)"]
+  secrets --> sm["Secrets Manager entry + ExternalSecret (cloud)"]
   form --> gitops["Team GitOps repo: PR or branch"]
   gitops --> appset["ApplicationSet #lt;team#gt;-apps"]
-  appset --> dev["#lt;team#gt;-dev namespace"]
+  appset --> dev["byo-#lt;team#gt;-dev namespace"]
   form --> build["forge-build Workflow (Build and deploy button)"]
   poll["CronWorkflow forge-poll (git ls-remote every 5 min)"] --> build
   build --> registry["Team registry"]
   build --> cosign["Cosign signature (Forge key)"]
-  registry --> kyverno["Kyverno admission in #lt;team#gt;-prod"]
+  registry --> kyverno["Kyverno admission in byo-#lt;team#gt;-prod"]
   cosign --> kyverno
 ```
 
@@ -197,7 +273,10 @@ they can never hold secrets. See [Security](security.md).
 2. Frontends get a prod build first.
 3. The portal opens a PR or branch that adds `prod/<name>/` to the team's GitOps repo.
 4. The team merges it. That merge is the manual gate.
-5. Argo CD syncs `<team>-prod`. Kyverno refuses any digest that Forge did not sign.
+5. Argo CD syncs `byo-<team>-prod`. Kyverno refuses any digest that Forge did not sign.
+
+Until weeks 9 to 11, the prod ApplicationSet tracks the team's HEAD, so there is no per-run prod
+gate. BYO images are not verified in prod until then. See [Security](security.md#known-limits).
 
 This follows [ADR 0012](../adr/0012-promotion-and-canary-rollouts.md) for golden paths.
 

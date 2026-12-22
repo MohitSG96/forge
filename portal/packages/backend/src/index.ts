@@ -22,6 +22,9 @@ backend.add(
 // Forge actions: forge:keycloak:create-client, forge:grafana:create-dashboard, forge:gitops:add-app
 backend.add(import('@internal/plugin-scaffolder-backend-module-forge-actions'));
 
+// Forge secrets intake: POST /api/forge-secrets/:team/:name (ADR 0017)
+backend.add(import('@internal/plugin-forge-secrets-backend'));
+
 // techdocs plugin
 backend.add(import('@backstage/plugin-techdocs-backend'));
 

@@ -13,12 +13,12 @@ domain `<domain>`.
 ## 1. Onboard the team (once)
 
 1. Open the portal action "Onboard team".
-2. Fill in: **Team** (`acme`), **GitOps repo** (`https://git.example.com/acme/forge-gitops.git`),
-   **Allowed source patterns** (`https://git.example.com/acme/*`), **Registry**
-   (`registry.example.com/acme`), **Quota size**.
+2. Fill in: **Name** (`acme`), **GitOps repo URL** (`https://git.example.com/acme/forge-gitops.git`),
+   **Source patterns** (`https://git.example.com/acme/*`), **Registry**
+   (`registry.example.com/acme`), **Quota** (`small`, `medium` or `large`).
 3. The action opens a PR that adds `teams/acme.yaml` to the Forge config repo.
 4. The platform team reviews and merges it.
-5. Argo CD creates `acme-dev`, `acme-prod` and `acme-build`, the `acme` AppProject, the NetworkPolicy
+5. Argo CD creates `byo-acme-dev`, `byo-acme-prod` and `byo-acme-build`, the `byo-acme` AppProject, the NetworkPolicy
    and the quota. A portal action then writes the repo credentials for the team's project.
 
 ## 2. Register a service: "use my image"
@@ -37,7 +37,7 @@ domain `<domain>`.
 7. **Migrations:** "Need migrations on deploy?" `No`, or `Yes` with a command (see section 7 below).
 8. **Optional parts:** leave all empty to use the team's own auth and database.
 9. Click **Create**. The action opens a PR in `acme/forge-gitops` that adds `dev/users/`.
-   The team merges it, and Argo CD creates `users-dev` in `acme-dev`.
+   The team merges it, and Argo CD creates the Application `acme--users-dev` in `byo-acme-dev`.
 
 ## 3. Register a service: "build from repo"
 
@@ -78,7 +78,7 @@ domain `<domain>`.
 
    `VITE_*` values are public. Secret keys are refused for them.
 3. Order: register `users-ui` first, then `shell`, so the shell build has the remote URL.
-4. The shell and the remote are served from `<team>-dev`. Check the sync status in the entity's
+4. The shell and the remote are served from `byo-<team>-dev`. Check the sync status in the entity's
    Argo CD card.
 
 ## 6. Register a library
@@ -92,7 +92,7 @@ domain `<domain>`.
 1. In step 2 or 3, answer **Need migrations on deploy?** `Yes`.
 2. **Migration command:** for example `npm run db:migrate`. The command reads `DATABASE_URL`
    from the secret set in the Env step.
-3. Forge runs the command as an Argo CD PreSync Job before each sync. The command must be safe
+3. Forge runs the command as an Argo CD hook before each sync: a PreSync Job, or, when the app uses a Forge CloudNativePG database, a Sync hook that runs after the database is healthy. The command must be safe
    to run again.
 4. If you answer `No`, run migrations yourself outside Forge.
 
@@ -103,7 +103,7 @@ domain `<domain>`.
    get a prod build first.
 3. The portal opens a PR that adds `prod/users/` to `acme/forge-gitops`.
 4. A team member reviews and merges the PR. That is the gate.
-5. Argo CD syncs `users-prod` in `acme-prod`. An unsigned digest is refused by Kyverno.
+5. Argo CD syncs `acme--users-prod` in `byo-acme-prod`. An unsigned digest is refused by Kyverno.
 
 ## 9. Remove an app
 

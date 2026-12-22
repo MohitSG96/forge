@@ -1,0 +1,40 @@
+{{- if not (hasKey .Values.sizes .Values.quota) }}{{ fail (printf "unknown quota size %q" .Values.quota) }}{{ end }}
+{{- $size := index .Values.sizes .Values.quota }}
+{{- range $env := list "dev" "prod" "build" }}
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: forge-quota
+  namespace: byo-{{ $.Values.team }}-{{ $env }}
+  labels:
+    {{- include "byo.labels" $ | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  hard:
+    requests.cpu: {{ $size.requestsCpu | quote }}
+    limits.cpu: {{ $size.limitsCpu | quote }}
+    requests.memory: {{ $size.requestsMemory }}
+    limits.memory: {{ $size.limitsMemory }}
+    pods: {{ $size.pods | quote }}
+    persistentvolumeclaims: {{ $size.persistentVolumeClaims | quote }}
+    requests.storage: {{ $size.requestsStorage }}
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: forge-defaults
+  namespace: byo-{{ $.Values.team }}-{{ $env }}
+  labels:
+    {{- include "byo.labels" $ | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+spec:
+  limits:
+    - type: Container
+      defaultRequest:
+        {{- toYaml $.Values.limitRange.defaultRequest | nindent 8 }}
+      default:
+        {{- toYaml $.Values.limitRange.default | nindent 8 }}
+{{- end }}

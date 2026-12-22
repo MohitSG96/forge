@@ -1,0 +1,63 @@
+{{- if .Values.byoTeams.enabled }}
+# Wave 6: Bring Your Own teams (ADR 0018, docs/byo/design.md section 2). Every teams/<team>.yaml
+# in the config repo becomes the Application byo-team-<team>, which renders
+# infra/platform/byo-team: namespaces (byo-<team>-dev/-prod/-build), quota, NetworkPolicy, AppProject and the <team>-apps
+# ApplicationSet. teams/*.example.yaml is excluded. A team file is added by a PR that the
+# platform team merges; no file, no team.
+apiVersion: argoproj.io/v1alpha1
+kind: ApplicationSet
+metadata:
+  name: byo-teams
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "6"
+spec:
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
+  generators:
+    - git:
+        repoURL: {{ include "forge.configRepo" . }}
+        revision: {{ include "forge.configRevision" . }}
+        files:
+          - path: "teams/*.yaml"
+          - path: "teams/*.example.yaml"
+            exclude: true
+  template:
+    metadata:
+      name: {{`'byo-team-{{ .name }}'`}}
+      labels:
+        forge.dev/team: {{`'{{ .name }}'`}}
+      finalizers:
+        - resources-finalizer.argocd.argoproj.io/foreground
+    spec:
+      project: default
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: argocd
+      source:
+        repoURL: {{ .Values.repoURL }}
+        targetRevision: {{ .Values.targetRevision }}
+        path: infra/platform/byo-team
+        helm:
+          releaseName: {{`'{{ .name }}'`}}
+          values: |
+            team: {{`{{ .name | quote }}`}}
+            gitopsRepoURL: {{`{{ .gitopsRepoURL | quote }}`}}
+            sourcePatterns: {{`{{ .sourcePatterns | toJson }}`}}
+            domain: {{ include "forge.domain" . | quote }}
+            registry: {{`{{ index . "registry" | default "" | quote }}`}}
+            quota: {{`{{ index . "quota" | default "small" | quote }}`}}
+            forge:
+              repoURL: {{ .Values.repoURL | quote }}
+              revision: {{ .Values.targetRevision | quote }}
+      syncPolicy:
+        automated:
+          prune: true
+          selfHeal: true
+        retry:
+          limit: 5
+          backoff: { duration: 10s, factor: 2, maxDuration: 3m }
+        syncOptions:
+          - CreateNamespace=true
+          - ServerSideApply=true
+{{- end }}

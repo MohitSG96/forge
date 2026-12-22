@@ -147,3 +147,8 @@ forge:
   gitops:
     repoUrl: github.com?owner=dev-forge-tiger&repo=forge-gitops
     defaultBranch: main
+  # Secrets intake (plugins/forge-secrets-backend, ADR 0017). No credentials here: the
+  # Kubernetes store uses the portal's service account, the AWS store the pod identity.
+  secrets:
+    store: kubernetes
+    platformGroup: platform

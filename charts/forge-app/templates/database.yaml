@@ -1,0 +1,24 @@
+{{- if .Values.database.cnpg.enabled }}
+# PostgreSQL for the app (opt-in). CloudNativePG creates database "app" owned by "app" and the
+# Secret <release>-db-app whose "uri" key the app reads as DATABASE_URL.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ include "app.name" . }}-db
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+  annotations:
+    # A normal resource, never a hook: a hook without a delete policy is deleted and recreated on
+    # every sync, which would wipe the database volumes. It is created before the migration Job
+    # (wave 0) and the Rollout (wave 1), and Argo CD waits for it to be healthy. Pruning or
+    # deleting the app leaves the database in place.
+    argocd.argoproj.io/sync-wave: "-1"
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
+spec:
+  instances: {{ .Values.database.cnpg.instances }}
+  storage:
+    size: {{ .Values.database.cnpg.storage }}
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 256Mi }
+{{- end }}

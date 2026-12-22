@@ -42,13 +42,13 @@ Golden-path services meet every check on day one, so they score Gold from the st
 | 1 | An image exists in the team registry, referenced by tag or digest | `values.yaml` `image` field; Argo CD can pull it |
 | 1 | A port is declared | `port` value |
 | 1 | The health path returns 200 | Probe on `probes.livenessPath` |
-| 1 | The Argo CD app is Synced and Healthy in `<team>-dev` | Argo CD status |
+| 1 | The Argo CD app `<team>--<name>-dev` is Synced and Healthy in `byo-<team>-dev` | Argo CD status |
 | 2 | Traefik RED series exist for the app (apps with an ingress) | Prometheus query on Traefik metrics by service |
 | 2 | Pod logs arrive in Loki | Loki query by namespace and app label |
 | 2 | The blackbox probe on the health path is up | `Probe` status |
 | 2 | The BYO dashboard renders for the app | `forge:grafana:create-dashboard` result |
 | 2 | Alerts exist for probe down and 5xx ratio | PrometheusRules for the team |
-| 3 | Prod runs only images signed by Forge (digest admitted by Kyverno) | Kyverno admission in `<team>-prod` |
+| 3 | Prod runs only images signed by Forge (digest admitted by Kyverno) | Kyverno admission in `byo-<team>-prod` |
 | 3 | The image has a Trivy result with no fixable CRITICAL, and a Syft SBOM | Attestations on the digest |
 | 3 | No plaintext secret values in `values.yaml`. Keys named like `*PASSWORD*` or `*TOKEN*` are refused. | Kyverno CLI check in CI, and the form |
 | 3 | Secrets are referenced by Secret name only | `envFromSecret` values |
