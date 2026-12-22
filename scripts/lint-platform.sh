@@ -320,4 +320,32 @@ fi
 grep -q 'automountServiceAccountToken: true' "$OUT/portal.yaml" || { echo "portal must mount its API token" >&2; exit 1; }
 echo "  portal: token mounted, no RBAC in its chart"
 
+# The portal waits for the Keycloak realm before starting (Backstage discovers OIDC once, at startup).
+python3 -I - "$OUT/portal.yaml" <<'PY'
+import sys, yaml
+dep = next(d for d in yaml.safe_load_all(open(sys.argv[1])) if d and d["kind"] == "Deployment")
+init = {c["name"]: c for c in dep["spec"]["template"]["spec"]["initContainers"]}["wait-for-realm"]
+env = {e["name"]: e["value"] for e in init["env"]}
+assert env["OIDC_METADATA_URL"] == "https://keycloak.forge.localtest.me/realms/forge/.well-known/openid-configuration", env
+assert env["NODE_EXTRA_CA_CERTS"] == "/etc/forge-ca/ca.crt"
+sc = init["securityContext"]
+assert sc["readOnlyRootFilesystem"] and sc["allowPrivilegeEscalation"] is False and sc["capabilities"]["drop"] == ["ALL"], sc
+assert dep["spec"]["template"]["spec"]["securityContext"]["runAsNonRoot"], "pod must be non-root"
+assert init["resources"]["limits"] and "process.exit(1)" in init["args"][0], "init needs limits and a timeout"
+print("  portal: wait-for-realm init container, hardened, targets the realm well-known URL")
+PY
+# The root Application (created by bootstrap.sh) must ignore Argo CD's runtime pre-delete finalizers.
+python3 -I - "$ROOT/scripts/bootstrap.sh" <<'PY'
+import re, sys, yaml
+m = re.search(r"^kind: Application\n.*?^EOF$", open(sys.argv[1]).read(), re.S | re.M)
+body = re.sub(r"^\$\(.*\)$", "", m.group(0).rsplit("\nEOF", 1)[0], flags=re.M)
+body = body.replace("        $(printf", "        #")
+doc = yaml.safe_load("\n".join(l for l in body.splitlines() if not l.lstrip().startswith("#")).replace("$FORGE_REPO_URL", "r").replace("$FORGE_REVISION", "main"))
+ig = doc["spec"]["ignoreDifferences"]
+assert ig[0]["group"] == "argoproj.io" and ig[0]["kind"] == "Application" and "pre-delete-finalizer.argocd.argoproj.io" in ig[0]["jqPathExpressions"][0], ig
+assert "RespectIgnoreDifferences=true" in doc["spec"]["syncPolicy"]["syncOptions"]
+assert doc["metadata"]["finalizers"] == ["resources-finalizer.argocd.argoproj.io/foreground"]
+print("  root app: ignoreDifferences for pre-delete finalizers + RespectIgnoreDifferences")
+PY
+
 echo "OK"

@@ -358,10 +358,20 @@ spec:
     helm:
       valuesObject:
 $(printf '%s\n' "$platform_values" | sed 's/^/        /')
+  # Argo CD adds pre-delete finalizers at runtime to child Applications whose chart has PreDelete
+  # hooks (kyverno). They are not in git; without this the root app is permanently OutOfSync.
+  # RespectIgnoreDifferences keeps a sync from stripping them.
+  ignoreDifferences:
+    - group: argoproj.io
+      kind: Application
+      jqPathExpressions:
+        - '.metadata.finalizers[]? | select(startswith("pre-delete-finalizer.argocd.argoproj.io"))'
   syncPolicy:
     automated:
       prune: true
       selfHeal: true
+    syncOptions:
+      - RespectIgnoreDifferences=true
 EOF
 # Re-read the repo now: on a re-run the root app may still show the old revision as healthy.
 k -n argocd annotate applications.argoproj.io platform argocd.argoproj.io/refresh=hard --overwrite >/dev/null
