@@ -370,12 +370,24 @@ for (ns, name), r in roles.items():
 secret, _ = policy_for("argocd", "secrets")
 exprs = " ".join(x["expression"] for x in secret["spec"]["validations"]) + " " + " ".join(x["expression"] for x in secret["spec"]["variables"])
 for want in ["'repository'", "'forge-secrets'", "forge.dev/team", "startsWith('byo-')", "^forge-repo-' + variables.team + '-", "[0-9a-f]{10}",
-             "'type', 'url', 'project', 'username', 'password', 'sshPrivateKey'", "== 'git'", "'byo-' + variables.team",
+             "'type', 'url', 'project', 'username', 'password', 'sshPrivateKey'",
              "request.operation != 'UPDATE'", "oldObject.metadata.labels['forge.dev/team'] == variables.team", "!('sshPrivateKey' in object.data)",
              "request.operation == 'DELETE' ? oldObject : object", "ownerReferences", "finalizers", "object.immutable == false",
-             "forge.dev/updated-at", "labels.size() == 3", "startsWith('https://')", "startsWith('ssh://')", "startsWith('git@')"]:
+             "forge.dev/updated-at", "labels.size() == 3"]:
     assert want in exprs, want
 assert "stringData" not in exprs
+# Admission sees Secret data as base64 text and Kubernetes CEL has no decoder: string(data) would
+# compare encoded text with plain text and refuse every Secret. Compare encoded prefixes instead,
+# each covering whole 3-byte groups so it fixes the decoded prefix.
+import base64
+assert "string(object.data" not in exprs, "Secret data is base64 text in CEL; compare encoded values"
+b64 = lambda s: base64.b64encode(s.encode()).decode()
+assert b64("git") == "Z2l0" and "object.data['type'] == 'Z2l0'" in exprs
+assert b64("byo")[:4] == "Ynlv" and b64("byo-x").startswith("YnlvL") and "object.data['project'].startsWith('YnlvL')" in exprs
+for prefix, enc in (("https:/", "aHR0cHM6Ly"), ("ssh://", "c3NoOi8v"), ("git@", "Z2l0Q")):
+    assert b64(prefix + "x").startswith(enc), prefix
+    assert f"object.data['url'].startsWith('{enc}')" in exprs, enc
+assert not b64("file:///x").startswith(("aHR0cHM6Ly", "c3NoOi8v", "Z2l0Q"))
 # every CREATE/UPDATE-only rule must be guarded: `object` is null on DELETE
 for x in secret["spec"]["validations"]:
     e = x["expression"]
