@@ -69,9 +69,11 @@ them and always adds the mandatory monitoring. Design: [BYO overview](byo/index.
 Done when a team is onboarded through a merged PR and a secret entered in the portal reaches a
 Kubernetes Secret and nothing else.
 - [ ] BYO docs (`docs/byo/`) and ADRs 0015 to 0019 accepted
-- [ ] Install config: org, domain, GitOps repos, registry and Cosign key are values, not hardcoded `dev-forge-tiger`
+- [x] Install config: org, domain, GitOps repos, registry and Cosign key are values, not hardcoded `dev-forge-tiger`
+  - The portal's GitOps repo and org follow `install` since PR #20; `registry` and `cosign` are defined now and used from week 9. Golden-path templates keep the current values.
 - [ ] Team onboarding: `teams/<team>.yaml` PR → namespaces, AppProject, NetworkPolicy, ResourceQuota, Argo CD repo credentials ([ADR 0018](adr/0018-team-tenancy-and-onboarding.md))
-- [ ] Shared `forge-app` chart with `values.schema.json` (passes `helm lint` and kubeconform)
+- [x] Shared `forge-app` chart with `values.schema.json` (passes `helm lint` and kubeconform)
+  - All four `charts/forge-app/ci/*.yaml` permutations pass in `make lint`.
 - [x] Portal secrets endpoint: values go to a K8s Secret (local) or Secrets Manager (cloud), never to the scaffolder task, logs or git ([ADR 0017](adr/0017-byo-secrets-intake.md))
   - Verified locally on 2026-12-22, no copies found in logs, database, events or git. The Secrets Manager path has been checked only with the IAM policy simulator.
 
