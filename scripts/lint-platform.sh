@@ -384,7 +384,7 @@ assert "string(object.data" not in exprs, "Secret data is base64 text in CEL; co
 b64 = lambda s: base64.b64encode(s.encode()).decode()
 assert b64("git") == "Z2l0" and "object.data['type'] == 'Z2l0'" in exprs
 assert b64("byo")[:4] == "Ynlv" and b64("byo-x").startswith("YnlvL") and "object.data['project'].startsWith('YnlvL')" in exprs
-for prefix, enc in (("https:/", "aHR0cHM6Ly"), ("ssh://", "c3NoOi8v"), ("git@", "Z2l0Q")):
+for prefix, enc in (("https://", "aHR0cHM6Ly"), ("ssh://", "c3NoOi8v"), ("git@", "Z2l0Q")):
     assert b64(prefix + "x").startswith(enc), prefix
     assert f"object.data['url'].startsWith('{enc}')" in exprs, enc
 assert not b64("file:///x").startswith(("aHR0cHM6Ly", "c3NoOi8v", "Z2l0Q"))
