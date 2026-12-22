@@ -2,8 +2,8 @@
 
 - **Status:** Proposed. Planned for weeks 7 to 12. Week 7 code (install values, the `byo-team`
   chart and ApplicationSet, the `forge-app` chart, the secrets plugin, the policies) is on branch
-  `week-7-byo-foundation`, not merged. The CEL policies are not yet tested on a cluster. Later
-  weeks are not built.
+  merged to `main` (PR #13). The policies were tested on a kind cluster on 2026-12-22; results are in
+  [Security: known limits](security.md#known-limits). Later weeks are not built.
 - **Overview:** [Bring your own apps](index.md)
 - **Decisions:** [0015](../adr/0015-byo-apps-and-tiered-contract.md) to [0019](../adr/0019-portal-health-cards-and-grafana-viewer-token.md)
 
@@ -75,7 +75,7 @@ gates it.
      release name contains `--`.
    - A second NetworkPolicy, `forge-cnpg-operator`, in each team namespace. It lets the CloudNativePG
      operator (namespace from the `cnpgNamespace` value, default `cnpg-system`) reach pods labelled
-     `cnpg.io/cluster` on TCP 8000. Port 5432 is not opened. This port is to be confirmed live.
+     `cnpg.io/cluster` on TCP 8000. Port 5432 is not opened; a live test on 2026-12-22 showed 8000 is enough.
    - A ServiceAccount in `byo-<team>-build` for Argo Workflows.
 4. The golden-path `services` AppProject denies the `!byo-*` namespaces and blacklists
    NetworkPolicy, Role and RoleBinding. Golden-path services therefore cannot land in a team
@@ -142,8 +142,9 @@ when the app has an ingress.
   inside `<team>.<domain>`, and `HostSNI(`*`)` is rejected. An HTTPRoute or TLSRoute must set
   `spec.hostnames`, and each name must be inside the team domain. IngressRoute rules must be `Host(`h`)`, optionally `&& PathPrefix(...)`.
   Certificates may set only `dnsNames` and `commonName`.
-- **Not yet tested on a cluster.** The CEL policies are written but have not been run against a
-  live cluster.
+- **Tested live.** The host policy passed 13 of 13 cases on a kind cluster on 2026-12-22. HTTPRoute and
+  TLSRoute are untested because the Gateway API CRDs are not installed. See
+  [Security: known limits](security.md#known-limits).
 
 The security defaults match the [service contract](../architecture/service-contract.md):
 non-root, read-only root filesystem, `/tmp` as an emptyDir, and resource limits. `NODE_EXTRA_CA_CERTS`

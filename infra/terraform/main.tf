@@ -170,8 +170,8 @@ module "portal_pod_identity" {
       }
       # DescribeSecret has no tag condition: for a secret that does not exist yet, a conditioned
       # Describe would return AccessDenied instead of ResourceNotFound, and the portal would never
-      # reach CreateSecret. It returns metadata only, never a value. NOTE: confirm this behaviour
-      # against real Secrets Manager (not testable offline).
+      # reach CreateSecret. It returns metadata only, never a value. Checked with the IAM policy
+      # simulator on 2026-12-22.
       byo_secrets_describe = {
         sid       = "ByoSecretsDescribe"
         effect    = "Allow"
@@ -201,13 +201,23 @@ module "portal_pod_identity" {
           },
         ]
       }
-      # CreateSecret with tags is also authorised as TagResource, on the new secret.
+      # CreateSecret with tags is also authorised as TagResource, on the new secret. The
+      # ResourceTag check stops the portal from re-tagging a secret another tool owns
+      # (managed-by set to something else) and then overwriting it. IfExists because AWS does not
+      # document which resource tags a secret has while CreateSecret is being authorised; a strict
+      # StringEquals could break creation. Residual: an untagged secret that someone else created
+      # under byo-* can still be claimed (docs/byo/security.md, known limits).
       byo_secrets_tag = {
         sid       = "ByoSecretsTag"
         effect    = "Allow"
         actions   = ["secretsmanager:TagResource"]
         resources = [local.byo_secret_arn]
         condition = [
+          {
+            test     = "StringEqualsIfExists"
+            variable = "aws:ResourceTag/app.kubernetes.io/managed-by"
+            values   = [local.byo_managed_by]
+          },
           {
             test     = "StringEquals"
             variable = "aws:RequestTag/app.kubernetes.io/managed-by"
