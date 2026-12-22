@@ -58,7 +58,7 @@
         - url: /docs
           label: Docs
           icon: docs
-        - url: https://github.com/dev-forge-tiger
+        - url: https://github.com/${FORGE_ORG:-dev-forge-tiger}
           label: Service repos
           icon: github
         - url: https://github.com/MohitSG96/forge

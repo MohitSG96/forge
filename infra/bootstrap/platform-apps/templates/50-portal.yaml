@@ -14,6 +14,8 @@ spec:
     helm:
       valuesObject:
         domain: {{ include "forge.domain" . }}
+        gitopsRepoURL: {{ .Values.gitopsRepoURL | quote }}
+        forgeOrg: {{ .Values.install.forgeOrg | quote }}
         repoBlobUrl: {{ printf "%s/blob/%s" (trimSuffix ".git" .Values.repoURL) .Values.targetRevision }}
         {{- if eq .Values.cloud.provider "aws" }}
         secrets:

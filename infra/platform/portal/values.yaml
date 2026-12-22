@@ -1,4 +1,7 @@
 domain: forge.localtest.me # overridden by platform-apps
+# GitOps repo the scaffolder opens PRs on, and the git org of Forge's own repos.
+gitopsRepoURL: https://github.com/dev-forge-tiger/forge-gitops.git # overridden by platform-apps
+forgeOrg: dev-forge-tiger # overridden by platform-apps
 # The Forge repo at the revision Argo CD tracks: catalog-info.yaml and templates/ are read from here.
 repoBlobUrl: https://github.com/MohitSG96/forge/blob/main
 
