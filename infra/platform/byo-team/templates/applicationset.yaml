@@ -9,6 +9,9 @@ metadata:
   namespace: argocd
   labels:
     {{- include "byo.labels" . | nindent 4 }}
+  annotations:
+    # After the byo-<team> AppProject (wave -1): generating Applications needs the project.
+    argocd.argoproj.io/sync-wave: "1"
 spec:
   goTemplate: true
   goTemplateOptions: ["missingkey=error"]
