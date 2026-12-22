@@ -27,6 +27,52 @@ spec:
         fsGroup: 1000
         seccompProfile:
           type: RuntimeDefault
+      # Sync wave 4 only orders the Argo CD Applications: Keycloak can be Healthy while the operator
+      # is still importing the `forge` realm. Backstage does OIDC discovery once at startup and, if the
+      # realm is missing, keeps answering 500 on /api/auth/oidc/start until restarted. So wait here for
+      # the same URL app-config.production.yaml uses (metadataUrl), through the same CA and DNS path.
+      # Reuses the portal image (node has fetch; no extra image to pin, pull or sign-verify; Kyverno's
+      # image policies only match ghcr.io/dev-forge-tiger/* in *-prod namespaces). Exit 1 after ~10 min
+      # so Kubernetes restarts the init container with backoff instead of hanging forever.
+      initContainers:
+        - name: wait-for-realm
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["node", "-e"]
+          args:
+            - |
+              const url = process.env.OIDC_METADATA_URL;
+              const deadline = Date.now() + 600000;
+              const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+              (async () => {
+                while (Date.now() < deadline) {
+                  try {
+                    const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
+                    if (res.status === 200) { console.log("realm ready: " + url); return; }
+                    console.log("waiting for " + url + " (HTTP " + res.status + ")");
+                  } catch (e) {
+                    console.log("waiting for " + url + " (" + (e.cause && e.cause.code || e.message) + ")");
+                  }
+                  await sleep(5000);
+                }
+                console.error("timed out waiting for " + url);
+                process.exit(1);
+              })();
+          env:
+            - name: OIDC_METADATA_URL
+              value: "https://keycloak.{{ .Values.domain }}/realms/forge/.well-known/openid-configuration"
+            - name: NODE_EXTRA_CA_CERTS
+              value: /etc/forge-ca/ca.crt
+          resources:
+            requests: { cpu: 10m, memory: 64Mi }
+            limits: { memory: 128Mi }
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - { name: forge-ca, mountPath: /etc/forge-ca, readOnly: true }
       containers:
         - name: backstage
           image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
