@@ -1,6 +1,6 @@
 # 0019. Portal health cards and the shared Grafana Viewer token
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-21
 
 ## Context

@@ -1,6 +1,6 @@
 # 0018. Team tenancy and onboarding
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-21
 
 ## Context

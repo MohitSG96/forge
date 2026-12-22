@@ -68,10 +68,12 @@ them and always adds the mandatory monitoring. Design: [BYO overview](byo/index.
 ## Week 7: BYO design + foundation
 Done when a team is onboarded through a merged PR and a secret entered in the portal reaches a
 Kubernetes Secret and nothing else.
-- [ ] BYO docs (`docs/byo/`) and ADRs 0015 to 0019 accepted
+- [x] BYO docs (`docs/byo/`) and ADRs 0015 to 0019 accepted
+  - Accepted on 2026-12-22 once Week 7 was built and tested; ADR 0020 (repo credentials) was added and accepted the same day.
 - [x] Install config: org, domain, GitOps repos, registry and Cosign key are values, not hardcoded `dev-forge-tiger`
   - The portal's GitOps repo and org follow `install` since PR #20; `registry` and `cosign` are defined now and used from week 9. Golden-path templates keep the current values.
-- [ ] Team onboarding: `teams/<team>.yaml` PR → namespaces, AppProject, NetworkPolicy, ResourceQuota, Argo CD repo credentials ([ADR 0018](adr/0018-team-tenancy-and-onboarding.md))
+- [x] Team onboarding: `teams/<team>.yaml` PR → namespaces, AppProject, NetworkPolicy, ResourceQuota, Argo CD repo credentials ([ADR 0018](adr/0018-team-tenancy-and-onboarding.md))
+  - Team `acme` onboarded through PR #17 (sync order fixed in #18). Repo credentials go through the portal secrets endpoint (PR #21, [ADR 0020](adr/0020-byo-repo-credentials-via-secrets-endpoint.md)); tested on kind, Argo CD uses them for `byo-acme` only.
 - [x] Shared `forge-app` chart with `values.schema.json` (passes `helm lint` and kubeconform)
   - All four `charts/forge-app/ci/*.yaml` permutations pass in `make lint`.
 - [x] Portal secrets endpoint: values go to a K8s Secret (local) or Secrets Manager (cloud), never to the scaffolder task, logs or git ([ADR 0017](adr/0017-byo-secrets-intake.md))

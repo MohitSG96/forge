@@ -1,6 +1,6 @@
 # 0015. Bring your own apps: registration, a shared chart, and a tiered contract
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-21
 
 ## Context
