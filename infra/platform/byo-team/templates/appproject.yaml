@@ -7,6 +7,9 @@ metadata:
   namespace: argocd
   labels:
     {{- include "byo.labels" . | nindent 4 }}
+  annotations:
+    # Before the <team>-apps ApplicationSet (wave 1), which fails while its project is missing.
+    argocd.argoproj.io/sync-wave: "-1"
 spec:
   description: Bring Your Own apps of team {{ .Values.team }}
   sourceRepos:
