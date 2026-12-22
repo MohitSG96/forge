@@ -78,7 +78,7 @@ Each week ends with a demo. The checkboxes are in the [roadmap](../roadmap.md).
 | Week | Theme | Demo |
 |---|---|---|
 | 7 | Design and foundation | A team is onboarded by a merged PR. A secret entered in the portal lands in a K8s Secret only. |
-| 8 | "Use my image" and monitoring baseline | A prebuilt service runs in `<team>-dev` with RED metrics, logs and a probe in Grafana |
+| 8 | "Use my image" and monitoring baseline | A prebuilt service runs in `byo-<team>-dev` with RED metrics, logs and a probe in Grafana |
 | 9 | Build from repo | A push is built, signed and deployed to dev. A micro-frontend shell and one remote run. |
 | 10 | Routing, migrations, opt-ins | A full sample stack is served through the team's gateway in dev |
 | 11 | Prod and portal health | Promote to prod. An unsigned digest is refused. Health shows on the entity page. |

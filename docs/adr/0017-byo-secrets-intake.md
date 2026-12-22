@@ -13,13 +13,20 @@ exposed in task logs, and earlier advisories covered dry-run responses and log r
 ([security](../byo/security.md)).
 
 ## Decision
-1. **A portal backend route** `POST /api/forge-secrets/:team/:name` takes the values. The caller
-   must belong to the team. The values go straight to a K8s Secret (local) or AWS Secrets Manager
-   (cloud, synced by an ExternalSecret). Nothing is logged and nothing is returned.
+1. **A portal backend plugin** (`portal/plugins/forge-secrets-backend`) takes the values on
+   `POST /api/forge-secrets/:team/:name?env=dev|prod`. The caller must be in the team's catalog group
+   (`group:default/<team>`) or in the platform group. The values go straight to a K8s Secret
+   (local, namespace `byo-<team>-<env>`) or to one AWS Secrets Manager entry with the id
+   `<prefix>/byo-<team>-<env>/<name>` (cloud, synced by an ExternalSecret). The AWS store only writes
+   to secrets that carry the tag `app.kubernetes.io/managed-by=forge-secrets`. Nothing is logged. No values are returned. The response is the reference, the
+   key names and the namespace. The body is parsed by hand, and a canary test checks that values
+   never reach logs, errors or responses.
 2. **The scaffolder task carries reference names only.** The template receives a reference name
-   such as `acme-users-dev-db`, never a value.
-3. **Values are never read back.** The portal shows the reference, the key names and the date set.
-   Rotation means entering the value again.
+   such as `users`, never a value.
+3. **Values are never read back.** `GET .../status` returns only whether a value exists and when it
+   was set. Rotation means entering the value again. Local mode refuses to overwrite a Secret that
+   another tool owns (no `app.kubernetes.io/managed-by: forge-secrets` label). The portal has a
+   namespaced Role for Secrets in each team namespace, and no ClusterRole.
 4. **`.env` files are parsed in the browser.** The browser suggests which keys are secret, and the
    user confirms. Plain keys go to `values.yaml`. Secret keys go to the endpoint. The file is not stored.
 5. **Secret keys are refused for `VITE_*` names,** because those values are public in the bundle.
@@ -37,5 +44,9 @@ exposed in task logs, and earlier advisories covered dry-run responses and log r
 - The portal needs a route that takes secret values. It is the only place that does. It needs tests
   that show values never reach logs or outputs.
 - Local mode stores secrets as plain K8s Secrets. Access to the cluster therefore controls them.
+- RBAC cannot filter Secrets by label. The portal can still `get` any Secret in byo namespaces, and
+  it mounts an API token. A ValidatingAdmissionPolicy limits the portal's writes only. This read gap
+  is accepted and listed in [security](../byo/security.md#known-limits).
+- The CEL policies (the Secret VAP and the host policy) are not yet tested on a cluster.
 - Cloud mode depends on the External Secrets Operator and Secrets Manager permissions.
 - A user who loses a value must enter it again. Forge cannot show it.

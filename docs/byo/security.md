@@ -1,6 +1,8 @@
 # BYO security
 
-- **Status:** Proposed. Planned for weeks 7 to 12. Nothing here is built yet.
+- **Status:** Proposed. Planned for weeks 7 to 12. Week 7 code is on branch
+  `week-7-byo-foundation`, not merged. The CEL policies and the IAM policy are not yet tested on a
+  cluster or in AWS.
 - **Decisions:** [ADR 0017](../adr/0017-byo-secrets-intake.md) (secrets),
   [ADR 0018](../adr/0018-team-tenancy-and-onboarding.md) (tenancy),
   [ADR 0019](../adr/0019-portal-health-cards-and-grafana-viewer-token.md) (portal health)
@@ -24,34 +26,57 @@
 
 ## Secrets endpoint
 
-Secret values never go through the scaffolder task. The portal has a separate backend route,
-`POST /api/forge-secrets/:team/:name`:
+Secret values never go through the scaffolder task. The portal has a separate backend plugin
+(`portal/plugins/forge-secrets-backend`) with two routes:
 
-1. The portal user must belong to the team (Keycloak group).
+| Route | Does |
+|---|---|
+| `POST /api/forge-secrets/:team/:name?env=dev\|prod` | Stores the values. The body is only `{values}`. `env` defaults to `dev`. |
+| `GET /api/forge-secrets/:team/:name/status?env=dev\|prod` | Returns `{exists, updatedAt}` only |
+
+1. The caller must be a direct member of the catalog group `group:default/<team>` (no inheritance
+   from child groups). Members of the platform group may write for any team.
 2. The values go straight to the storage backend (below).
-3. Nothing is logged, and nothing is returned.
-4. The response is a reference name, for example `acme-users-dev-db`. The template receives only
-   that name.
+3. Nothing is logged. No values are returned.
+4. The POST response is `{reference, keys, namespace}`. `reference` is the Secret name, for example
+   `users`. The namespace is `byo-<team>-<env>`. The template receives only the name. The key names
+   come back, so the form can show them.
+5. The body is parsed by hand, so a parse error cannot echo the input. A canary test checks that
+   values never reach logs, errors or responses.
 
-### Why not scaffolder secret fields
-
-Scaffolder task secrets are stored in the Backstage task database together with the task. Secret
-values can then show up in other places. The Backstage advisory
-[CVE-2026-106499](https://access.redhat.com/security/cve/CVE-2026-106499) covers secret-derived values
-exposed in scaffolder task logs. Earlier advisories covered similar leaks:
-[CVE-2026-32237](https://nvd.nist.gov/vuln/detail/CVE-2026-32237) (dry-run responses) and
-[CVE-2026-29184](https://nvd.nist.gov/vuln/detail/CVE-2026-29184) (log redaction bypass). The
-separate endpoint keeps values out of the task entirely.
-
-## Storage
+### Storage
 
 | Environment | Where the value lives | How it reaches the app |
 |---|---|---|
-| Local (kind) | K8s Secret in `<team>-dev` or `<team>-prod` | Mounted through `envFromSecret` |
-| Cloud (EKS) | AWS Secrets Manager (KMS-encrypted) | ExternalSecret syncs it into a K8s Secret |
+| Local (kind) | K8s Secret `<name>` in namespace `byo-<team>-<env>` | Mounted through `envFromSecret` |
+| Cloud (EKS) | One Secrets Manager entry, id `<prefix>/byo-<team>-<env>/<name>`, holding the whole secret as one JSON object (KMS-encrypted) | An ExternalSecret with `dataFrom.extract` syncs it into a K8s Secret |
 
-Values are never read back. The portal shows the reference name, the key names and the date the
-value was set. It never shows the value. To change a value, the user enters it again (rotation).
+**Local.** The store refuses (409) to overwrite a Secret that lacks the label
+`app.kubernetes.io/managed-by: forge-secrets`. A Secret that another tool owns is never replaced.
+A ValidatingAdmissionPolicy (`infra/platform/kyverno/portal-secrets-vap.yaml`) limits the portal
+ServiceAccount's Secret writes in byo namespaces to Forge-labelled Opaque Secrets:
+
+- CREATE needs the label.
+- UPDATE needs the old object to carry the label, and the label must stay on the new object.
+
+**Cloud.**
+
+- The AWS store describes the secret first and refuses (409) unless it carries the tag
+  `app.kubernetes.io/managed-by=forge-secrets`. The two tag keys `app.kubernetes.io/managed-by`
+  and `forge.dev/team` are set when the secret is created. The create race is handled.
+- The pod identity has these permissions, all scoped to `<prefix>/byo-*/*`:
+  - `PutSecretValue` and `DescribeSecret`, only when the resource has the tag `managed-by`
+    (`aws:ResourceTag` condition)
+  - `CreateSecret` and `TagResource`, only when the request carries the `managed-by` tag
+    (`aws:RequestTag`), limited to the two tag keys (`aws:TagKeys`) and to the `secretsmanager:Name` condition
+  - No `GetSecretValue`, so the portal cannot read values back.
+  - KMS permissions only when a key variable is set.
+- The config keys are under `forge.secrets.*`: `store`, `platformGroup`, `teamPattern`, `maxKeys`,
+  `maxBytes` and `aws.prefix`. The environment variables are `FORGE_SECRETS_STORE` and
+  `FORGE_SECRETS_PREFIX`.
+
+Values are never read back. The status route shows only whether a value exists and when it was
+set. Key names are shown; values never are. To change a value, the user enters it again (rotation).
 
 ## Env files
 
@@ -79,7 +104,7 @@ secret-classified key for a `VITE_*` name.
 - **Build from repo** signs during the build, with Forge's key (Cosign key pair, or AWS KMS in cloud).
 - **Use my image** is pulled by digest, scanned with Trivy, given a Syft SBOM, and signed with
   Forge's key in the team's registry. Nothing is rebuilt.
-- **Admission.** Kyverno in `<team>-prod` admits only digests with a Forge key signature. An
+- **Admission.** Kyverno in `byo-<team>-prod` admits only digests with a Forge key signature. An
   unsigned digest is refused.
 
 Keyless signing needs GitHub's OIDC issuer, so it does not work for every git host. That is why
@@ -89,11 +114,15 @@ brought images use a key.
 
 | Guardrail | Effect |
 |---|---|
-| AppProject per team | A team's apps can use only its own repos and namespaces |
-| Namespaces `<team>-dev`, `<team>-prod`, `<team>-build` | Separate per team and per environment |
+| AppProject per team | A team's apps can use only its own repos and namespaces. The cluster-scoped whitelist is empty. It blacklists NetworkPolicy, ResourceQuota and LimitRange, so a team cannot remove its own default deny or quota. |
+| Golden-path `services` project | Denies the `!byo-*` namespaces and blacklists NetworkPolicy, Role and RoleBinding. The deny covers the in-cluster server URL only. |
+| Namespaces `byo-<team>-dev`, `byo-<team>-prod`, `byo-<team>-build` | Separate per team and per environment. Labelled `app.kubernetes.io/managed-by: forge-byo-team` and `forge.dev/team`. |
+| Team names | Cannot start with `byo-` or contain `--`. The chart fails if a release name contains `--`. |
+| Hosts | `ingress.host` must be `<team>.<domain>` or end with `.<team>.<domain>`. The issuer is pinned by the platform. The Kyverno policy `forge-byo-hosts` denies hosts outside that domain (not yet tested live). |
 | NetworkPolicy | Ingress is denied by default. It is allowed from Traefik, monitoring and the same namespace. Egress is open, so apps can reach their databases and the internet. |
 | ResourceQuota and LimitRange | Caps CPU, memory and object counts per team |
-| Portal permissions | A user acts only on the teams they belong to (Keycloak group) |
+| Chart hardening | `ghcr-pull` is denied in `envFromSecret` and `imagePullSecrets`. The `ghcr-pull` copy policy skips byo namespaces. Analysis templates and arguments are restricted. `..` is rejected in paths. |
+| Portal permissions | A user acts only on the teams they are a direct member of (catalog group `group:default/<team>`, synced from Keycloak). Group `platform` can act on any team. |
 | Argo CD repo credentials | Labelled with the team project, so one team cannot use another's |
 | Pod logs | The `kubernetes.proxy` permission is given to group `platform` only (see below) |
 
@@ -122,12 +151,26 @@ An npm token for a private registry is a BuildKit secret mount
 
 A Kyverno CLI check runs in CI on each values change. It rejects plaintext `env` values whose
 key names match `*PASSWORD*` or `*TOKEN*`. This catches a secret that was pasted into a values
-file by mistake.
+file by mistake. `scripts/lib/check-teams.py` checks team files in `make lint`.
 
 ## Audit
 
 - The scaffolder task log records who registered or changed which app, and when.
 - Secret values are never written to the task log.
+
+## Known limits
+
+These are open risks in the week-7 design. Each one is accepted or tracked, not solved.
+
+- **Portal read gap.** RBAC cannot filter Secrets by label. The portal can still `get` any Secret in
+  byo namespaces, and it mounts an API token (`automountServiceAccountToken: true`). The VAP limits
+  writes, not reads. This is accepted for now.
+- **Policies untested live.** The CEL ValidatingPolicies (`forge-byo-hosts`, the Secret VAP) and the
+  deny entries in the `services` project have not been run against a cluster.
+- **No per-run prod gate yet.** Until weeks 9 to 11, the prod ApplicationSet tracks the team's HEAD.
+  BYO images are not verified in prod until then.
+- **Negation covers one URL.** The `services` project's `!byo-*` deny covers the in-cluster server URL
+  only. Another cluster registered in Argo CD is not covered.
 
 ## Related
 
