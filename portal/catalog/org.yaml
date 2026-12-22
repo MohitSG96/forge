@@ -19,6 +19,15 @@ spec:
   children: []
 ---
 apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: acme
+  description: Example BYO team that brings its own apps (teams/acme.yaml, docs/byo).
+spec:
+  type: team
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
 kind: User
 metadata:
   name: demo
