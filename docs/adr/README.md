@@ -18,9 +18,9 @@ New ADR: `/new-adr` skill, or copy [0000-template.md](0000-template.md).
 | [0012](0012-promotion-and-canary-rollouts.md) | Promotion to prod by pull request and canary releases with Argo Rollouts | Accepted |
 | [0013](0013-release-models-tags-and-release-branches.md) | Release models: trunk, git tags and release branches | Accepted |
 | [0014](0014-cloud-mode-eks.md) | Cloud mode: EKS with Terraform, the same platform through Argo CD | Accepted |
-| [0015](0015-byo-apps-and-tiered-contract.md) | Bring your own apps: registration, a shared chart and a tiered contract | Proposed |
-| [0016](0016-in-cluster-builds-argo-workflows-buildkit.md) | In-cluster builds with Argo Workflows and BuildKit | Proposed |
-| [0017](0017-byo-secrets-intake.md) | Secrets for brought-in apps: a separate endpoint, no scaffolder secret fields | Proposed |
-| [0018](0018-team-tenancy-and-onboarding.md) | Team tenancy and onboarding | Proposed |
-| [0019](0019-portal-health-cards-and-grafana-viewer-token.md) | Portal health cards and the shared Grafana Viewer token | Proposed |
+| [0015](0015-byo-apps-and-tiered-contract.md) | Bring your own apps: registration, a shared chart and a tiered contract | Accepted |
+| [0016](0016-in-cluster-builds-argo-workflows-buildkit.md) | In-cluster builds with Argo Workflows and BuildKit | Accepted |
+| [0017](0017-byo-secrets-intake.md) | Secrets for brought-in apps: a separate endpoint, no scaffolder secret fields | Accepted |
+| [0018](0018-team-tenancy-and-onboarding.md) | Team tenancy and onboarding | Accepted |
+| [0019](0019-portal-health-cards-and-grafana-viewer-token.md) | Portal health cards and the shared Grafana Viewer token | Accepted |
 | [0020](0020-byo-repo-credentials-via-secrets-endpoint.md) | BYO repo credentials through the secrets endpoint, stored as Argo CD Secrets | Accepted |
