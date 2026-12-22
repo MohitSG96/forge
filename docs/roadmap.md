@@ -72,7 +72,8 @@ Kubernetes Secret and nothing else.
 - [ ] Install config: org, domain, GitOps repos, registry and Cosign key are values, not hardcoded `dev-forge-tiger`
 - [ ] Team onboarding: `teams/<team>.yaml` PR → namespaces, AppProject, NetworkPolicy, ResourceQuota, Argo CD repo credentials ([ADR 0018](adr/0018-team-tenancy-and-onboarding.md))
 - [ ] Shared `forge-app` chart with `values.schema.json` (passes `helm lint` and kubeconform)
-- [ ] Portal secrets endpoint: values go to a K8s Secret (local) or Secrets Manager (cloud), never to the scaffolder task, logs or git ([ADR 0017](adr/0017-byo-secrets-intake.md))
+- [x] Portal secrets endpoint: values go to a K8s Secret (local) or Secrets Manager (cloud), never to the scaffolder task, logs or git ([ADR 0017](adr/0017-byo-secrets-intake.md))
+  - Verified locally on 2026-12-22, no copies found in logs, database, events or git. The Secrets Manager path has been checked only with the IAM policy simulator.
 
 ## Week 8: "Use my image" + monitoring baseline
 Done when a prebuilt image from a team registry runs in `byo-<team>-dev` with RED metrics, logs and
