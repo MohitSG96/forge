@@ -1,0 +1,42 @@
+{{- if .Values.configFiles }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "app.name" . }}-config
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+data:
+  {{- range $i, $f := .Values.configFiles }}
+  {{ printf "file-%d" $i }}: |-
+    {{- $f.content | nindent 4 }}
+  {{- end }}
+{{- end }}
+{{- if eq .Values.kind "static" }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "app.name" . }}-nginx
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+data:
+  default.conf: |
+    server {
+      listen {{ .Values.port }};
+      server_name _;
+      root {{ .Values.static.root }};
+      index index.html;
+      location = /healthz {
+        access_log off;
+        default_type text/plain;
+        return 200 "ok";
+      }
+      location / {
+        {{- if .Values.static.spaFallback }}
+        try_files $uri $uri/ /index.html;
+        {{- else }}
+        try_files $uri $uri/ =404;
+        {{- end }}
+      }
+    }
+{{- end }}

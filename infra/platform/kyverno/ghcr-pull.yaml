@@ -1,5 +1,5 @@
 # Copies the GHCR pull Secret kyverno/ghcr-pull (scripts/bootstrap.sh) into every *-dev and
-# *-prod namespace (ADR 0011). Service charts set imagePullSecrets: [{name: ghcr-pull}].
+# *-prod namespace except Bring Your Own team namespaces (ADR 0011, ADR 0018). Service charts set imagePullSecrets: [{name: ghcr-pull}].
 #
 # synchronize: a new token in the source reaches every copy, and a deleted or edited copy is
 # put back. generateExisting: namespaces that existed before this policy get a copy too.
@@ -34,6 +34,12 @@ spec:
   matchConditions:
     - name: service-namespace
       expression: object.metadata.name.endsWith('-dev') || object.metadata.name.endsWith('-prod')
+    # Bring Your Own team namespaces (byo-<team>-dev/-prod) are not golden-path services: the pull
+    # token is Forge's own and must not reach a team's pods.
+    - name: not-byo-team
+      expression: >-
+        !(has(object.metadata.labels) && 'app.kubernetes.io/managed-by' in object.metadata.labels
+        && object.metadata.labels['app.kubernetes.io/managed-by'] == 'forge-byo-team')
   variables:
     - name: nsName
       expression: object.metadata.name

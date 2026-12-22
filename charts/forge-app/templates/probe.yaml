@@ -1,0 +1,24 @@
+{{- if and .Values.probe.enabled (.Capabilities.APIVersions.Has "monitoring.coreos.com/v1/Probe") }}
+# Blackbox health probe through the Service on the readiness path. Probe results are labelled
+# with the target, so dashboards select on the Service URL.
+apiVersion: monitoring.coreos.com/v1
+kind: Probe
+metadata:
+  name: {{ include "app.name" . }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+spec:
+  module: http_2xx
+  interval: {{ .Values.probe.interval }}
+  prober:
+    url: {{ include "app.prober" . | quote }}
+  targets:
+    staticConfig:
+      static:
+        - {{ printf "http://%s.%s.svc.cluster.local:%v%s" (include "app.name" .) .Release.Namespace .Values.service.port (include "app.readinessPath" .) | quote }}
+      labels:
+        app: {{ include "app.name" . | quote }}
+        {{- with .Values.team }}
+        team: {{ . | quote }}
+        {{- end }}
+{{- end }}

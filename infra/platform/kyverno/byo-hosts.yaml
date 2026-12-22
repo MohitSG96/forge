@@ -1,0 +1,69 @@
+# Bring Your Own hosts (ADR 0018, docs/byo/security.md). In namespaces labelled
+# app.kubernetes.io/managed-by=forge-byo-team, an IngressRoute, Ingress or Certificate may only
+# use hosts that equal <team>.<domain> or end with .<team>.<domain>. The team comes from the
+# namespace label forge.dev/team and the domain from the annotation forge.dev/domain, both set
+# by infra/platform/byo-team (from teams/<team>.yaml and install.domain). The forge-app chart
+# checks the same rule; this policy also covers a team's own charts.
+#
+# IngressRoute rules must be exactly Host(`h`) optionally followed by && PathPrefix(`p`): no
+# HostRegexp, no ||, no other matchers. Certificates: dnsNames and commonName only; the other
+# SAN types are denied.
+# Tested with `kyverno test` where the CLI is installed; make lint only checks the schema.
+apiVersion: policies.kyverno.io/v1
+kind: ValidatingPolicy
+metadata:
+  name: forge-byo-hosts
+  annotations:
+    policies.kyverno.io/title: Team hosts for Bring Your Own namespaces
+spec:
+  validationActions: [Deny]
+  failurePolicy: Fail
+  evaluation:
+    background:
+      enabled: false
+  matchConstraints:
+    namespaceSelector:
+      matchLabels:
+        app.kubernetes.io/managed-by: forge-byo-team
+    resourceRules:
+      - apiGroups: [traefik.io]
+        apiVersions: [v1alpha1]
+        operations: [CREATE, UPDATE]
+        resources: [ingressroutes]
+      - apiGroups: [networking.k8s.io]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [ingresses]
+      - apiGroups: [cert-manager.io]
+        apiVersions: [v1]
+        operations: [CREATE, UPDATE]
+        resources: [certificates]
+  variables:
+    - name: base
+      expression: >-
+        namespaceObject.metadata.labels['forge.dev/team'] + '.' + namespaceObject.metadata.annotations['forge.dev/domain']
+    # Regex for one host: optional leading labels, then <team>.<domain> with the dots escaped.
+    - name: hostCore
+      expression: >-
+        '(([a-z0-9-]+\\.)+)?' + variables.base.replace('.', '\\.')
+    - name: hostRe
+      expression: "'^' + variables.hostCore + '$'"
+    - name: routeRe
+      expression: >-
+        '^Host\\(`' + variables.hostCore + '`\\)( && PathPrefix\\(`[^`]*`\\))?$'
+  validations:
+    - expression: >-
+        object.kind != 'IngressRoute' || (has(object.spec.routes) &&
+        object.spec.routes.all(r, has(r.match) && r.match.matches(variables.routeRe)))
+      message: IngressRoute rules must be Host(`<host>`) [&& PathPrefix(`<path>`)] with a host under <team>.<domain>.
+    - expression: >-
+        object.kind != 'Ingress' || (has(object.spec.rules) && size(object.spec.rules) > 0 &&
+        object.spec.rules.all(r, has(r.host) && r.host.matches(variables.hostRe)) &&
+        (!has(object.spec.tls) || object.spec.tls.all(t, !has(t.hosts) || t.hosts.all(h, h.matches(variables.hostRe)))))
+      message: Ingress hosts (rules and tls) must be set and be under <team>.<domain>.
+    - expression: >-
+        object.kind != 'Certificate' || (has(object.spec.dnsNames) &&
+        object.spec.dnsNames.all(h, h.matches(variables.hostRe)) &&
+        (!has(object.spec.commonName) || object.spec.commonName.matches(variables.hostRe)) &&
+        !has(object.spec.uris) && !has(object.spec.ipAddresses) && !has(object.spec.emailAddresses))
+      message: Certificate dnsNames must be under <team>.<domain>; other SAN types are not allowed.

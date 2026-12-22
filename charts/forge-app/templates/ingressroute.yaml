@@ -1,0 +1,36 @@
+{{- if include "app.hasIngress" . }}
+{{- $secret := .Values.ingress.tls.secretName | default (printf "%s-tls" (include "app.name" .)) }}
+# Traefik IngressRoute: one route per path rule on the host, TLS from cert-manager.
+apiVersion: traefik.io/v1alpha1
+kind: IngressRoute
+metadata:
+  name: {{ include "app.name" . }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+spec:
+  entryPoints: [websecure]
+  routes:
+    {{- range .Values.ingress.paths }}
+    - kind: Rule
+      match: {{ printf "Host(`%s`) && PathPrefix(`%s`)" $.Values.ingress.host .path | quote }}
+      services:
+        - name: {{ include "app.name" $ }}
+          port: {{ $.Values.service.port }}
+    {{- end }}
+  tls:
+    secretName: {{ $secret }}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: {{ include "app.name" . }}
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+spec:
+  secretName: {{ $secret }}
+  dnsNames:
+    - {{ .Values.ingress.host | quote }}
+  issuerRef:
+    kind: ClusterIssuer
+    name: {{ include "app.clusterIssuer" . }}
+{{- end }}

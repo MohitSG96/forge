@@ -18,7 +18,9 @@ spec:
       labels: *labels
     spec:
       serviceAccountName: forge-portal
-      automountServiceAccountToken: false
+      # The API token is mounted: the secrets endpoint writes team Secrets through the per-team
+      # Roles of infra/platform/byo-team (get/create/update on secrets, no ClusterRole).
+      automountServiceAccountToken: true
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000 # "node" in the image
@@ -49,6 +51,15 @@ spec:
             # Trust the local CA for Keycloak, GitHub-independent HTTPS inside the cluster.
             - name: NODE_EXTRA_CA_CERTS
               value: /etc/forge-ca/ca.crt
+            {{- with .Values.secrets }}
+            # Cloud mode only (ADR 0017): team secrets go to Secrets Manager, not to Kubernetes.
+            - name: FORGE_SECRETS_STORE
+              value: {{ .store | quote }}
+            - name: FORGE_SECRETS_PREFIX
+              value: {{ .prefix | quote }}
+            - name: AWS_REGION
+              value: {{ .region | quote }}
+            {{- end }}
             - name: POSTGRES_HOST
               value: portal-db-rw
             - name: POSTGRES_PORT

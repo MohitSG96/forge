@@ -1,0 +1,25 @@
+{{- if .Values.database.cnpg.enabled }}
+# PostgreSQL for the app (opt-in). CloudNativePG creates database "app" owned by "app" and the
+# Secret <release>-db-app whose "uri" key the app reads as DATABASE_URL.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: {{ include "app.name" . }}-db
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "-1"
+    {{- if .Values.migration.command }}
+    # The migration PreSync Job needs the database, and PreSync runs before everything else.
+    # A hook is applied again on every sync and is not pruned, so the data is never removed
+    # by removing the migration command.
+    argocd.argoproj.io/hook: PreSync
+    {{- end }}
+spec:
+  instances: {{ .Values.database.cnpg.instances }}
+  storage:
+    size: {{ .Values.database.cnpg.storage }}
+  resources:
+    requests: { cpu: 50m, memory: 128Mi }
+    limits: { memory: 256Mi }
+{{- end }}

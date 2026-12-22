@@ -1,0 +1,32 @@
+# The team's Argo CD project: only its repos, only its namespaces, same cluster-scope limits as
+# the "services" project (60-services.yaml), minus the Namespace kind. The GitOps repo is a source too (the values ref).
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata:
+  name: {{ .Values.team }}
+  namespace: argocd
+  labels:
+    {{- include "byo.labels" . | nindent 4 }}
+spec:
+  description: Bring Your Own apps of team {{ .Values.team }}
+  sourceRepos:
+    - {{ .Values.forge.repoURL | quote }}
+    - {{ .Values.gitopsRepoURL | quote }}
+    {{- range .Values.sourcePatterns }}
+    - {{ . | quote }}
+    {{- end }}
+  destinations:
+    - server: https://kubernetes.default.svc
+      namespace: byo-{{ .Values.team }}-dev
+    - server: https://kubernetes.default.svc
+      namespace: byo-{{ .Values.team }}-prod
+  # No cluster-scoped kinds at all: namespaces are created by the platform (byo-team chart), so
+  # a team's Application cannot create or change a Namespace.
+  clusterResourceWhitelist: []
+  namespaceResourceBlacklist:
+    - group: ""
+      kind: ResourceQuota
+    - group: ""
+      kind: LimitRange
+    - group: networking.k8s.io
+      kind: NetworkPolicy

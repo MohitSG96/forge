@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Offline checks for the platform manifests (no cluster needed). Run by `make lint`.
-#   - helm lint on the in-repo charts
+#   - helm lint on the in-repo charts, and helm lint + kubeconform on charts/forge-app (one render
+#     per charts/forge-app/ci/*.yaml permutation) and infra/platform/byo-team (Bring Your Own, ADR 0018)
+#   - the forge-app values schema must reject invalid values
 #   - render platform-apps for kind and for cloud mode (ADR 0014), then render every upstream chart
 #     they reference with the exact values Argo CD will pass (catches unknown Traefik keys)
 #   - kubeconform on everything (CRD-backed kinds without a schema are skipped)
@@ -17,6 +19,127 @@ KUBECONFORM=(kubeconform -strict -summary -ignore-missing-schemas
 echo "==> helm lint"
 helm lint --quiet "$ROOT/infra/bootstrap/platform-apps" "$ROOT/infra/platform/keycloak" "$ROOT/infra/platform/portal" \
   "$ROOT/infra/platform/aws"
+
+echo "==> charts/forge-app (shared BYO chart)"
+APP_API=(--api-versions monitoring.coreos.com/v1 --api-versions monitoring.coreos.com/v1/ServiceMonitor
+  --api-versions monitoring.coreos.com/v1/Probe)
+for values in "$ROOT"/charts/forge-app/ci/*.yaml; do
+  v=$(basename "$values" .yaml)
+  printf '  %s\n' "$v"
+  helm lint --quiet "$ROOT/charts/forge-app" -f "$values"
+  helm template "app-$v" "$ROOT/charts/forge-app" -f "$values" -n acme-dev "${APP_API[@]}" > "$OUT/forge-app-$v.yaml"
+  "${KUBECONFORM[@]}" "$OUT/forge-app-$v.yaml" | sed 's/^/    /'
+done
+# The schema is the contract: each of these must fail to render.
+ok_values="$ROOT/charts/forge-app/ci/service.yaml"
+reject() { # reject <description> <helm --set args...>
+  local what=$1; shift
+  if helm template bad "$ROOT/charts/forge-app" -f "$ok_values" "$@" >/dev/null 2>&1; then
+    echo "schema accepted invalid values: $what" >&2; exit 1
+  fi
+  echo "  rejected: $what"
+}
+reject "unknown key" --set bogus=1
+reject "unknown nested key" --set ingress.bogus=1
+reject "kind" --set kind=daemon
+reject "privileged port" --set port=80
+reject "port as string" --set-string port=8080
+reject "no image tag or digest" --set image.tag=
+reject "bad digest" --set image.digest=sha256:abc
+reject "reserved env name" --set env.PORT=1
+reject "bad ingress host" --set ingress.host=Not_A_Host
+reject "ingress path without slash" --set 'ingress.paths[0].path=api'
+reject "config file under /tmp" --set 'configFiles[0].path=/tmp/x,configFiles[0].content=x'
+reject "oidc enabled without issuer" --set oidc.enabled=true
+reject "canary weight" --set rollout.canaryWeight=0
+reject "static with database" --set kind=static --set database.cnpg.enabled=true
+
+reject "ingress host outside <team>.<domain>" --set ingress.host=api.other.forge.localtest.me
+reject "ingress host that only ends like the team" --set ingress.host=api.notacme.forge.localtest.me
+reject "ingress host without team and domain" --set ingress.host=api.acme.forge.localtest.me --set team= --set domain=
+reject "tls clusterIssuer under team control" --set ingress.host=a.acme.forge.localtest.me --set ingress.tls.clusterIssuer=evil
+reject "prober under team control" --set probe.prober=evil:9115
+reject "ghcr-pull in envFromSecret" --set 'envFromSecret={ghcr-pull}'
+reject "ghcr-pull in imagePullSecrets" --set 'imagePullSecrets[0].name=ghcr-pull'
+reject "analysis template" --set rollout.analysis.template=other
+reject "analysis arg injection" --set 'rollout.analysis.args.rate-window=2m}) or vector(1'
+reject "unknown analysis arg" --set rollout.analysis.args.bogus=1
+reject ".. in configFiles path" --set 'configFiles[0].path=/etc/../root/x,configFiles[0].content=x'
+reject ".. in writablePaths" --set 'writablePaths={/var/../etc}'
+reject "reserved OIDC_ISSUER_URL" --set env.OIDC_ISSUER_URL=x
+reject "reserved OIDC_AUDIENCE" --set env.OIDC_AUDIENCE=x
+reject "team with double dash" --set team=a--b
+reject "team starting with byo-" --set team=byo-a
+if helm template ac--me "$ROOT/charts/forge-app" -f "$ok_values" >/dev/null 2>&1; then
+  echo "forge-app accepted a release name with a double dash" >&2; exit 1
+fi
+echo "  rejected: release name with a double dash"
+# An allowed host renders, and the Certificate always uses the platform issuer.
+helm template x "$ROOT/charts/forge-app" -f "$ok_values" --set ingress.host=acme.forge.localtest.me \
+  | grep -q 'name: forge-local-ca' || { echo "Certificate must use forge-local-ca" >&2; exit 1; }
+
+echo "==> infra/platform/byo-team"
+BYO_VALUES=(--set team=acme --set gitopsRepoURL=https://github.com/acme-corp/acme-gitops.git
+  --set 'sourcePatterns={https://github.com/acme-corp/*}')
+for size in small medium large; do
+  helm lint --quiet "$ROOT/infra/platform/byo-team" "${BYO_VALUES[@]}" --set quota=$size
+  helm template acme "$ROOT/infra/platform/byo-team" "${BYO_VALUES[@]}" --set quota=$size > "$OUT/byo-team-$size.yaml"
+  "${KUBECONFORM[@]}" "$OUT/byo-team-$size.yaml" | sed 's/^/  /'
+done
+# The portal may only get/create/update Secrets in <team>-dev and -prod (ADR 0017): assert exactly that.
+python3 -I - "$OUT/byo-team-small.yaml" <<'PY'
+import sys, yaml
+docs = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
+assert not [d for d in docs if d["kind"] in ("ClusterRole", "ClusterRoleBinding")], "byo-team renders a cluster role"
+roles = [d for d in docs if d["kind"] == "Role"]
+assert sorted(r["metadata"]["namespace"] for r in roles) == ["byo-acme-dev", "byo-acme-prod"], "Roles must be in dev and prod only"
+for r in roles:
+    assert r["rules"] == [{"apiGroups": [""], "resources": ["secrets"], "verbs": ["get", "create", "update"]}], r["rules"]
+print("  portal Roles: secrets get/create/update in byo-acme-dev and byo-acme-prod, no ClusterRole")
+PY
+# Namespaces are byo-<team>-<env>; the team AppProject has no cluster-scoped kinds and only those
+# destinations; applications are named <team>--<name>-<env>.
+python3 -I - "$OUT/byo-team-small.yaml" <<'PY'
+import sys, yaml
+docs = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
+ns = sorted(d["metadata"]["name"] for d in docs if d["kind"] == "Namespace")
+assert ns == ["byo-acme-build", "byo-acme-dev", "byo-acme-prod"], ns
+for d in docs:
+    if d["kind"] == "Namespace":
+        assert d["metadata"]["labels"]["app.kubernetes.io/managed-by"] == "forge-byo-team"
+        assert d["metadata"]["labels"]["forge.dev/team"] == "acme"
+        assert d["metadata"]["annotations"]["forge.dev/domain"]
+    elif d["kind"] in ("ResourceQuota", "LimitRange", "NetworkPolicy", "Role", "RoleBinding", "ServiceAccount"):
+        assert d["metadata"]["namespace"].startswith("byo-acme-"), (d["kind"], d["metadata"]["namespace"])
+proj = next(d for d in docs if d["kind"] == "AppProject")
+assert sorted(x["namespace"] for x in proj["spec"]["destinations"]) == ["byo-acme-dev", "byo-acme-prod"]
+assert proj["spec"]["clusterResourceWhitelist"] == [], "team project must allow no cluster-scoped kinds"
+appset = next(d for d in docs if d["kind"] == "ApplicationSet")
+assert appset["spec"]["template"]["metadata"]["name"].startswith("acme--"), "Application names are <team>--<name>-<env>"
+print("  byo-team: byo- namespaces, no cluster-scoped kinds, <team>-- application names")
+PY
+# Team files: names, unique repos, and each one must satisfy the chart schema.
+python3 -I "$ROOT/scripts/lib/check-teams.py" "$ROOT/teams" "$OUT/teams"
+for f in "$OUT"/teams/*.values.yaml; do
+  helm template t "$ROOT/infra/platform/byo-team" -f "$f" >/dev/null
+  echo "  team file ok: $(basename "$f" .values.yaml)"
+done
+mkdir -p "$OUT/badteams"
+printf 'name: one\ngitopsRepoURL: https://github.com/a/r.git\n' > "$OUT/badteams/one.yaml"
+printf 'name: two\ngitopsRepoURL: https://github.com/a/r.git\n' > "$OUT/badteams/two.yaml"
+printf 'name: three\ngitopsRepoURL: https://github.com/a/s.git\n' > "$OUT/badteams/other.yaml"
+if python3 -I "$ROOT/scripts/lib/check-teams.py" "$OUT/badteams" "$OUT/badteams-out" 2>/dev/null; then
+  echo "check-teams accepted a duplicate gitopsRepoURL and a wrong file name" >&2; exit 1
+fi
+echo "  rejected: duplicate gitopsRepoURL, file name != team name"
+for bad in "team=Bad_Name" "team=byo-acme" "team=ac--me" "quota=huge" "bogus=1" "gitopsRepoURL=ftp://x" \
+  "gitopsRepoURL=https://github.com/acme/*" 'sourcePatterns={https://*}' 'sourcePatterns={https://github.com/*}' \
+  'sourcePatterns={https://github.com/acme*/x}'; do
+  if helm template bad "$ROOT/infra/platform/byo-team" "${BYO_VALUES[@]}" --set "$bad" >/dev/null 2>&1; then
+    echo "byo-team schema accepted invalid values: $bad" >&2; exit 1
+  fi
+  echo "  rejected: $bad"
+done
 
 echo "==> render platform-apps"
 helm template platform "$ROOT/infra/bootstrap/platform-apps" > "$OUT/platform-apps.yaml"
@@ -126,5 +249,35 @@ kubeconform -strict -summary -schema-location default \
   -schema-location "$OUT/schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" \
   "$ROOT/infra/platform/kyverno" "$ROOT/infra/platform/rollouts" "$ROOT/infra/platform/trust" \
   "$OUT/aws-platform.yaml" | sed 's/^/    /'
+
+# Golden-path "services" project must deny byo-* namespaces and RBAC/NetworkPolicy kinds.
+python3 -I - "$OUT/platform-apps.yaml" "$ROOT/infra/platform/kyverno" <<'PY'
+import glob, sys, yaml
+docs = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
+proj = next(d for d in docs if d["kind"] == "AppProject" and d["metadata"]["name"] == "services")
+assert {"server": "https://kubernetes.default.svc", "namespace": "!byo-*"} in proj["spec"]["destinations"], "services must deny byo-*"
+bl = {(b["group"], b["kind"]) for b in proj["spec"]["namespaceResourceBlacklist"]}
+for want in [("networking.k8s.io", "NetworkPolicy"), ("rbac.authorization.k8s.io", "Role"), ("rbac.authorization.k8s.io", "RoleBinding")]:
+    assert want in bl, want
+assert any(d["metadata"]["name"] == "byo-teams" for d in docs if d["kind"] == "ApplicationSet")
+kyv = [d for f in glob.glob(sys.argv[2] + "/*.yaml") for d in yaml.safe_load_all(open(f)) if d]
+vap = next(d for d in kyv if d["kind"] == "ValidatingAdmissionPolicy")
+assert "system:serviceaccount:portal:forge-portal" in vap["spec"]["matchConditions"][0]["expression"]
+bind = next(d for d in kyv if d["kind"] == "ValidatingAdmissionPolicyBinding")
+assert bind["spec"]["validationActions"] == ["Deny"]
+assert bind["spec"]["matchResources"]["namespaceSelector"]["matchLabels"] == {"app.kubernetes.io/managed-by": "forge-byo-team"}
+assert any(d["kind"] == "ValidatingPolicy" and d["metadata"]["name"] == "forge-byo-hosts" and d["spec"]["validationActions"] == ["Deny"] for d in kyv)
+ghcr = next(d for d in kyv if d["metadata"]["name"] == "forge-ghcr-pull")
+assert any("forge-byo-team" in c["expression"] for c in ghcr["spec"]["matchConditions"]), "ghcr-pull must skip byo namespaces"
+print("  services project denies byo-*; portal VAP, forge-byo-hosts and ghcr-pull exclusion present")
+PY
+
+# The portal has no ClusterRole(Binding) and the only RBAC in its chart is none: Secret rights come
+# only from the per-team Roles (asserted above). The API token is mounted for them.
+if [[ -n $(grep -E '^kind: (Cluster)?Role(Binding)?$' "$OUT/portal.yaml") ]]; then
+  echo "portal chart must not render any Role or ClusterRole" >&2; exit 1
+fi
+grep -q 'automountServiceAccountToken: true' "$OUT/portal.yaml" || { echo "portal must mount its API token" >&2; exit 1; }
+echo "  portal: token mounted, no RBAC in its chart"
 
 echo "OK"

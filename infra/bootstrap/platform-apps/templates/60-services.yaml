@@ -12,12 +12,17 @@ metadata:
 spec:
   description: Services created from golden-path templates
   sourceRepos:
-    - https://github.com/dev-forge-tiger/*
+    - https://github.com/{{ .Values.install.forgeOrg }}/*
   destinations:
     - server: https://kubernetes.default.svc
       namespace: "*-dev"
     - server: https://kubernetes.default.svc
       namespace: "*-prod"
+    # Bring Your Own team namespaces (byo-<team>-dev/-prod, ADR 0018) also match the globs above.
+    # Argo CD denies a destination that matches any negated entry, so golden-path Applications
+    # can never deploy into them.
+    - server: https://kubernetes.default.svc
+      namespace: "!byo-*"
   # Only namespaces (CreateNamespace) at cluster scope; no CRDs, RBAC or webhooks. Every
   # namespaced kind except those blacklisted below is allowed, which covers the Argo Rollouts
   # Rollout (and AnalysisTemplate, if a chart ships its own) of ADR 0012; AnalysisRuns are
@@ -31,6 +36,12 @@ spec:
       kind: ResourceQuota
     - group: ""
       kind: LimitRange
+    - group: networking.k8s.io
+      kind: NetworkPolicy
+    - group: rbac.authorization.k8s.io
+      kind: Role
+    - group: rbac.authorization.k8s.io
+      kind: RoleBinding
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: ApplicationSet

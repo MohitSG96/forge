@@ -47,7 +47,7 @@ spec:
             expose:
               default: true # an empty map here would disable the entry point
             {{- end }}
-        # Pods reach *.{{ .Values.domain }} through this Service (CoreDNS rewrite, ADR 0002).
+        # Pods reach *.{{ include "forge.domain" . }} through this Service (CoreDNS rewrite, ADR 0002).
         service:
           {{- if eq .Values.cloud.provider "aws" }}
           # Internet-facing NLB from the AWS Load Balancer Controller on the reserved Elastic

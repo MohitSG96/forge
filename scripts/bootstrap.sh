@@ -357,6 +357,8 @@ spec:
         repoURL: $FORGE_REPO_URL
         targetRevision: $FORGE_REVISION
         domain: $FORGE_DOMAIN
+        install:
+          forgeOrg: $FORGE_GITHUB_ORG
 $(if [[ -n ${FORGE_PLATFORM_VALUES:-} ]]; then sed 's/^/        /' "$FORGE_PLATFORM_VALUES"; fi)
   syncPolicy:
     automated:

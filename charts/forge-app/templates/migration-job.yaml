@@ -1,0 +1,51 @@
+{{- if .Values.migration.command }}
+# Argo CD PreSync hook: runs before the new version rolls out. With a CNPG database the Cluster
+# is a PreSync hook too (database.yaml), so it exists before this Job starts.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ include "app.name" . }}-migrate
+  labels:
+    {{- include "app.labels" . | nindent 4 }}
+  annotations:
+    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "0"
+spec:
+  backoffLimit: 3
+  activeDeadlineSeconds: {{ .Values.migration.timeoutSeconds }}
+  template:
+    metadata:
+      labels:
+        {{- include "app.selectorLabels" . | nindent 8 }}
+        app.kubernetes.io/component: migration
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      securityContext:
+        {{- include "app.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: migrate
+          image: {{ include "app.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command:
+            {{- toYaml .Values.migration.command | nindent 12 }}
+          env:
+            {{- include "app.env" . | nindent 12 }}
+          {{- with include "app.envFrom" . }}
+          envFrom:
+            {{- . | nindent 12 }}
+          {{- end }}
+          resources:
+            {{- toYaml .Values.resources | nindent 12 }}
+          securityContext:
+            {{- include "app.containerSecurityContext" . | nindent 12 }}
+          volumeMounts:
+            {{- include "app.baseVolumeMounts" . | nindent 12 }}
+      volumes:
+        {{- include "app.baseVolumes" . | nindent 8 }}
+{{- end }}

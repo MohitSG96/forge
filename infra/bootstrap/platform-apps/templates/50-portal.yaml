@@ -13,8 +13,14 @@ spec:
     path: infra/platform/portal
     helm:
       valuesObject:
-        domain: {{ .Values.domain }}
+        domain: {{ include "forge.domain" . }}
         repoBlobUrl: {{ printf "%s/blob/%s" (trimSuffix ".git" .Values.repoURL) .Values.targetRevision }}
+        {{- if eq .Values.cloud.provider "aws" }}
+        secrets:
+          store: aws
+          prefix: {{ .Values.cloud.secretsPrefix | quote }}
+          region: {{ .Values.cloud.region | quote }}
+        {{- end }}
         {{- with .Values.portal.image.repository }}
         image:
           repository: {{ . }}

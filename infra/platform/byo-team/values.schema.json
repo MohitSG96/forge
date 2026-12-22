@@ -1,0 +1,104 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "team",
+    "gitopsRepoURL",
+    "sourcePatterns",
+    "quota"
+  ],
+  "properties": {
+    "team": {
+      "type": "string",
+      "pattern": "^[a-z]([a-z0-9-]{0,28}[a-z0-9])?$",
+      "allOf": [
+        {
+          "not": {
+            "pattern": "--"
+          }
+        },
+        {
+          "not": {
+            "pattern": "^byo-"
+          }
+        }
+      ],
+      "description": "DNS label; namespaces are byo-<team>-<env>. No leading byo- and no double dash."
+    },
+    "gitopsRepoURL": {
+      "type": "string",
+      "pattern": "^(https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?/[A-Za-z0-9._-]+/[A-Za-z0-9._/-]+|git@[a-z0-9.-]+:[A-Za-z0-9._-]+/[A-Za-z0-9._/-]+|ssh://git@[a-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9._-]+/[A-Za-z0-9._/-]+)$",
+      "description": "Exact repo URL, no wildcards."
+    },
+    "sourcePatterns": {
+      "type": "array",
+      "minItems": 1,
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "pattern": "^(https://[a-z0-9]([a-z0-9.-]*[a-z0-9])?/[A-Za-z0-9._-]+(/[A-Za-z0-9._*/-]*)?|git@[a-z0-9.-]+:[A-Za-z0-9._-]+/[A-Za-z0-9._*/-]*|ssh://git@[a-z0-9.-]+(:[0-9]+)?/[A-Za-z0-9._-]+(/[A-Za-z0-9._*/-]*)?)$",
+        "description": "Org-scoped glob: host and org are literal, only what follows may contain *"
+      }
+    },
+    "registry": {
+      "type": "string",
+      "pattern": "^[a-z0-9]([a-z0-9._:/-]*[a-z0-9])?$|^$"
+    },
+    "quota": {
+      "enum": [
+        "small",
+        "medium",
+        "large"
+      ]
+    },
+    "forge": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "repoURL": {
+          "type": "string",
+          "minLength": 1
+        },
+        "revision": {
+          "type": "string",
+          "minLength": 1
+        },
+        "chartPath": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "portal": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "serviceAccount": {
+          "type": "string",
+          "minLength": 1
+        },
+        "namespace": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "traefikNamespace": {
+      "type": "string"
+    },
+    "monitoringNamespace": {
+      "type": "string"
+    },
+    "sizes": {
+      "type": "object"
+    },
+    "limitRange": {
+      "type": "object"
+    },
+    "domain": {
+      "type": "string",
+      "pattern": "^([a-z0-9]([a-z0-9-]*[a-z0-9])?\\.)+[a-z]{2,}$"
+    }
+  }
+}

@@ -1,0 +1,56 @@
+# Rendered once per teams/<team>.yaml by the byo-teams ApplicationSet
+# (infra/bootstrap/platform-apps/templates/61-byo-teams.yaml), which passes team, gitopsRepoURL,
+# sourcePatterns, registry and quota from the team file and forge.* from the platform install.
+
+team: "" # DNS label, required
+gitopsRepoURL: "" # the team's GitOps repo (https URL), required
+sourcePatterns: [] # repo URL patterns the team's Applications may use as sources
+domain: forge.localtest.me # base domain; a team may only use hosts under <team>.<domain>
+registry: "" # the team's OCI registry (recorded as a namespace annotation)
+quota: small # small | medium | large
+
+forge:
+  repoURL: https://github.com/MohitSG96/forge.git # Forge repo with charts/forge-app
+  revision: main
+  chartPath: charts/forge-app
+
+# The portal's ServiceAccount (infra/platform/portal), allowed to write Secrets in <team>-dev/-prod.
+portal:
+  serviceAccount: forge-portal
+  namespace: portal
+
+# Namespaces that may reach every team namespace (NetworkPolicy ingress allow-list).
+traefikNamespace: traefik
+monitoringNamespace: monitoring
+
+# Per-environment ResourceQuota and the LimitRange defaults, by size.
+sizes:
+  small:
+    requestsCpu: "2"
+    limitsCpu: "4"
+    requestsMemory: 4Gi
+    limitsMemory: 8Gi
+    pods: "20"
+    persistentVolumeClaims: "5"
+    requestsStorage: 20Gi
+  medium:
+    requestsCpu: "4"
+    limitsCpu: "8"
+    requestsMemory: 8Gi
+    limitsMemory: 16Gi
+    pods: "40"
+    persistentVolumeClaims: "10"
+    requestsStorage: 50Gi
+  large:
+    requestsCpu: "8"
+    limitsCpu: "16"
+    requestsMemory: 16Gi
+    limitsMemory: 32Gi
+    pods: "80"
+    persistentVolumeClaims: "20"
+    requestsStorage: 100Gi
+
+# LimitRange: containers without resources get these (a quota needs every pod to set them).
+limitRange:
+  defaultRequest: { cpu: 50m, memory: 128Mi }
+  default: { cpu: 500m, memory: 512Mi }
