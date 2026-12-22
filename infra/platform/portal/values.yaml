@@ -21,3 +21,8 @@ database:
 # Cloud mode only (set by platform-apps from the cloud: block): {store: aws, prefix, region}.
 # Empty = local mode, where team secrets are written to Kubernetes Secrets.
 secrets: {}
+
+# Argo CD repository credentials (ADR 0018, item 6): RBAC so the secrets endpoint can write
+# repository Secrets into the argocd namespace (write-only; see templates/repo-credentials-rbac.yaml).
+repoCredentials:
+  enabled: true

@@ -187,7 +187,7 @@ helm template platform "$ROOT/infra/bootstrap/platform-apps" \
 
 echo "==> render in-repo sources"
 helm template keycloak "$ROOT/infra/platform/keycloak" > "$OUT/keycloak.yaml"
-helm template portal "$ROOT/infra/platform/portal" > "$OUT/portal.yaml"
+helm template portal "$ROOT/infra/platform/portal" -n portal > "$OUT/portal.yaml"
 helm template aws "$ROOT/infra/platform/aws" > "$OUT/aws-platform.yaml"
 "${KUBECONFORM[@]}" "$OUT/keycloak.yaml" "$OUT/portal.yaml" "$ROOT/infra/platform/cert-manager"
 
@@ -298,9 +298,9 @@ assert byoapp["spec"]["template"]["spec"]["project"] == "default", "the platform
 taken = {d["metadata"]["name"] for d in docs if d["kind"] == "AppProject"} | {"default"}
 assert not any(t.startswith("byo-") for t in taken), "platform AppProjects must not use the byo- prefix"
 kyv = [d for f in glob.glob(sys.argv[2] + "/*.yaml") for d in yaml.safe_load_all(open(f)) if d]
-vap = next(d for d in kyv if d["kind"] == "ValidatingAdmissionPolicy")
+vap = next(d for d in kyv if d["kind"] == "ValidatingAdmissionPolicy" and d["metadata"]["name"] == "forge-portal-secrets")
 assert "system:serviceaccount:portal:forge-portal" in vap["spec"]["matchConditions"][0]["expression"]
-bind = next(d for d in kyv if d["kind"] == "ValidatingAdmissionPolicyBinding")
+bind = next(d for d in kyv if d["kind"] == "ValidatingAdmissionPolicyBinding" and d["metadata"]["name"] == "forge-portal-secrets")
 assert bind["spec"]["validationActions"] == ["Deny"]
 assert bind["spec"]["matchResources"]["namespaceSelector"]["matchLabels"] == {"app.kubernetes.io/managed-by": "forge-byo-team"}
 hosts = next(d for d in kyv if d["kind"] == "ValidatingPolicy" and d["metadata"]["name"] == "forge-byo-hosts")
@@ -312,13 +312,84 @@ assert any("forge-byo-team" in c["expression"] for c in ghcr["spec"]["matchCondi
 print("  services project denies byo-*; portal VAP, forge-byo-hosts and ghcr-pull exclusion present")
 PY
 
-# The portal has no ClusterRole(Binding) and the only RBAC in its chart is none: Secret rights come
-# only from the per-team Roles (asserted above). The API token is mounted for them.
-if [[ -n $(grep -E '^kind: (Cluster)?Role(Binding)?$' "$OUT/portal.yaml") ]]; then
-  echo "portal chart must not render any Role or ClusterRole" >&2; exit 1
-fi
+# The portal has no ClusterRole(Binding). Its chart renders only the repository-credential Roles and
+# the admission policies that limit them (ADR 0018, item 6; ADR 0020). Policy travels with the
+# permissions: any Role granting secrets or configmaps writes must have a matching
+# ValidatingAdmissionPolicy + Binding (same SA username, Fail, Deny, right namespace).
+# No CEL evaluator is available offline, so expressions are checked structurally here; the API
+# server compiles them on `kubectl apply --dry-run=server`.
+python3 -I - "$OUT/portal.yaml" <<'PY'
+import sys, yaml
+docs = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
+assert not [d for d in docs if d["kind"] in ("ClusterRole", "ClusterRoleBinding")], "portal chart renders a cluster role"
+user = "system:serviceaccount:portal:forge-portal"
+roles = {(d["metadata"].get("namespace", "portal"), d["metadata"]["name"]): d for d in docs if d["kind"] == "Role"}
+assert sorted(roles) == [("argocd", "forge-portal-repo-credentials"), ("portal", "forge-portal-repo-credentials-index")], sorted(roles)
+assert roles[("argocd", "forge-portal-repo-credentials")]["rules"] == [
+    {"apiGroups": [""], "resources": ["secrets"], "verbs": ["create", "update", "delete"]},
+    {"apiGroups": ["argoproj.io"], "resources": ["appprojects"], "verbs": ["get"]},
+    {"apiGroups": [""], "resources": ["configmaps"], "resourceNames": ["argocd-ssh-known-hosts-cm"], "verbs": ["get"]},
+], roles[("argocd", "forge-portal-repo-credentials")]["rules"]
+assert roles[("portal", "forge-portal-repo-credentials-index")]["rules"] == [
+    {"apiGroups": [""], "resources": ["configmaps"], "verbs": ["get", "create", "update", "delete"]},
+], roles[("portal", "forge-portal-repo-credentials-index")]["rules"]
+for r in roles.values():  # no other rule may touch secrets
+    for rule in r["rules"]:
+        if "secrets" in rule["resources"]:
+            assert rule["verbs"] == ["create", "update", "delete"] and "resourceNames" not in rule, rule
+bindings = [d for d in docs if d["kind"] == "RoleBinding"]
+assert len(bindings) == 2
+for b in bindings:
+    assert b["subjects"] == [{"kind": "ServiceAccount", "name": "forge-portal", "namespace": "portal"}], b["subjects"]
+
+wave = lambda d: int(d["metadata"]["annotations"]["argocd.argoproj.io/sync-wave"])
+vaps = {d["metadata"]["name"]: d for d in docs if d["kind"] == "ValidatingAdmissionPolicy"}
+vbs = [d for d in docs if d["kind"] == "ValidatingAdmissionPolicyBinding"]
+
+def policy_for(ns, resource):
+    """The VAP+binding that covers the portal SA writing `resource` in namespace `ns`."""
+    for b in vbs:
+        v = vaps[b["spec"]["policyName"]]
+        sp = v["spec"]
+        rules = sp["matchConstraints"]["resourceRules"]
+        if (sp["failurePolicy"] == "Fail" and b["spec"]["validationActions"] == ["Deny"]
+                and [m["expression"] for m in sp["matchConditions"]] == [f"request.userInfo.username == '{user}'"]
+                and b["spec"]["matchResources"] == {"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": ns}}}
+                and len(rules) == 1 and rules[0]["resources"] == [resource]
+                and rules[0]["operations"] == ["CREATE", "UPDATE", "DELETE"]):
+            return v, b
+    raise AssertionError(f"Role writes {resource} in {ns} without a matching VAP+binding (portal SA, Fail, Deny, namespace-bound)")
+
+for (ns, name), r in roles.items():
+    for resource in ("secrets", "configmaps"):
+        if any(resource in rule["resources"] and set(rule["verbs"]) & {"create", "update", "patch", "delete"} for rule in r["rules"]):
+            v, b = policy_for(ns, resource)
+            assert wave(v) < wave(r) and wave(b) < wave(r), f"policy for {ns}/{name} must sync before its Role"
+            assert wave(r) < wave(next(d for d in docs if d["kind"] == "Deployment")), "Roles must sync before the Deployment"
+
+secret, _ = policy_for("argocd", "secrets")
+exprs = " ".join(x["expression"] for x in secret["spec"]["validations"]) + " " + " ".join(x["expression"] for x in secret["spec"]["variables"])
+for want in ["'repository'", "'forge-secrets'", "forge.dev/team", "startsWith('byo-')", "^forge-repo-' + variables.team + '-", "[0-9a-f]{10}",
+             "'type', 'url', 'project', 'username', 'password', 'sshPrivateKey'", "== 'git'", "'byo-' + variables.team",
+             "request.operation != 'UPDATE'", "oldObject.metadata.labels['forge.dev/team'] == variables.team", "!('sshPrivateKey' in object.data)",
+             "request.operation == 'DELETE' ? oldObject : object", "ownerReferences", "finalizers", "object.immutable == false",
+             "forge.dev/updated-at", "labels.size() == 3", "startsWith('https://')", "startsWith('ssh://')", "startsWith('git@')"]:
+    assert want in exprs, want
+assert "stringData" not in exprs
+# every CREATE/UPDATE-only rule must be guarded: `object` is null on DELETE
+for x in secret["spec"]["validations"]:
+    e = x["expression"]
+    if "object." in e.replace("oldObject.", "").replace("variables.obj.", ""):
+        assert e.lstrip().startswith("request.operation == 'DELETE'") or e.lstrip().startswith("request.operation != 'UPDATE'"), f"unguarded object use: {e}"
+idx, _ = policy_for("portal", "configmaps")
+iexprs = " ".join(x["expression"] for x in idx["spec"]["validations"] + idx["spec"]["variables"])
+for want in ["'forge-secrets'", "'forge-repo-credentials-' + variables.team", "forge.dev/team", "request.operation != 'UPDATE'"]:
+    assert want in iexprs, want
+print("  portal RBAC: argocd secrets create/update/delete (no read), appprojects get, one ConfigMap get; per-team index ConfigMaps in portal")
+print("  portal VAPs ship with the Roles: portal SA, Fail/Deny, argocd + portal namespaces, sync before Roles (structural check)")
+PY
 grep -q 'automountServiceAccountToken: true' "$OUT/portal.yaml" || { echo "portal must mount its API token" >&2; exit 1; }
-echo "  portal: token mounted, no RBAC in its chart"
+echo "  portal: token mounted, no ClusterRole"
 
 # The portal waits for the Keycloak realm before starting (Backstage discovers OIDC once, at startup).
 python3 -I - "$OUT/portal.yaml" <<'PY'

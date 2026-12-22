@@ -21,3 +21,10 @@ export function mayWrite(
   const refs = new Set(info.ownershipEntityRefs.map(normalize));
   return refs.has(groupRef(team)) || refs.has(groupRef(platformGroup));
 }
+
+/** True if the user belongs to the platform group (team membership does not count). */
+export function isPlatform(info: BackstageUserInfo, platformGroup: string) {
+  return info.ownershipEntityRefs
+    .map(normalize)
+    .includes(groupRef(platformGroup));
+}

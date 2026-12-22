@@ -3,10 +3,20 @@ import {
   LoggerService,
   UserInfoService,
 } from '@backstage/backend-plugin-api';
-import { ConflictError, InputError, NotAllowedError } from '@backstage/errors';
+import {
+  ConflictError,
+  InputError,
+  NotAllowedError,
+  NotFoundError,
+} from '@backstage/errors';
 import express from 'express';
 import Router from 'express-promise-router';
-import { mayWrite } from './authz';
+import { isPlatform, mayWrite } from './authz';
+import {
+  RepoCredentialService,
+  repoCredentialBodySchema,
+  repoUrlBodySchema,
+} from './repoCredentials';
 import { SecretStore } from './types';
 import { bodySchema, describeIssues, Limits, parseTarget } from './validation';
 
@@ -17,13 +27,17 @@ export interface RouterOptions {
   store: SecretStore;
   platformGroup: string;
   limits: Limits;
+  /** Argo CD repository credentials (POST /:team/repo-credentials). */
+  repoCredentials?: RepoCredentialService;
 }
 
 const STATUS_BY_NAME: Record<string, number> = {
   InputError: 400,
   AuthenticationError: 401,
+  NotFoundError: 404,
   NotAllowedError: 403,
   ConflictError: 409,
+  ServiceUnavailableError: 503,
 };
 
 /**
@@ -42,6 +56,128 @@ export function createRouter(o: RouterOptions): express.Router {
       throw new NotAllowedError(`You are not a member of team ${team}`);
     }
     return info.userEntityRef;
+  }
+
+  /** Platform group only; team membership is not enough. */
+  async function authorizePlatform(req: express.Request) {
+    const credentials = await o.httpAuth.credentials(req, { allow: ['user'] });
+    const info = await o.userInfo.getUserInfo(credentials);
+    if (!isPlatform(info, o.platformGroup)) {
+      throw new NotAllowedError(
+        'Only the platform team can delete repository credentials',
+      );
+    }
+    return info.userEntityRef;
+  }
+
+  // Registered before /:team/:name so "repo-credentials" is never taken for a secret name.
+  const repo = o.repoCredentials;
+  if (repo) {
+    router.post(
+      '/:team/repo-credentials',
+      express.text({ type: () => true, limit: '64kb' }),
+      async (req, res) => {
+        const team = parseTarget(
+          req.params.team,
+          'repo-credentials',
+          undefined,
+          o.limits,
+        ).team;
+        const user = await authorize(req, team);
+        let json: unknown;
+        try {
+          json = JSON.parse(typeof req.body === 'string' ? req.body : '');
+        } catch {
+          throw new InputError('Request body must be JSON');
+        }
+        const parsed = repoCredentialBodySchema.safeParse(json);
+        if (!parsed.success) {
+          throw new InputError(`Invalid body: ${describeIssues(parsed.error)}`);
+        }
+        let result;
+        try {
+          result = await repo.put(team, parsed.data, user);
+        } catch (e) {
+          if (STATUS_BY_NAME[(e as Error)?.name]) throw e;
+          o.logger.error(
+            `Writing repo credential for team ${team} failed (${
+              (e as Error)?.name ?? 'Error'
+            })`,
+          );
+          throw new Error('Could not store the repository credential');
+        }
+        o.logger.info(
+          `${user} stored Argo CD repo credential ${result.namespace}/${result.reference}`,
+        );
+        res.status(200).json(result);
+      },
+    );
+
+    const teamOf = (req: express.Request) =>
+      parseTarget(req.params.team, 'repo-credentials', undefined, o.limits)
+        .team;
+
+    // Raw text parsed by hand, like the other routes: no URL ever appears in an error.
+    const parseBody = (req: express.Request): unknown => {
+      try {
+        return JSON.parse(typeof req.body === 'string' ? req.body : '');
+      } catch {
+        throw new InputError('Request body must be JSON');
+      }
+    };
+    const urlOf = (req: express.Request): string => {
+      const parsed = repoUrlBodySchema.safeParse(parseBody(req));
+      if (!parsed.success) {
+        throw new InputError(`Invalid body: ${describeIssues(parsed.error)}`);
+      }
+      return parsed.data.url;
+    };
+    const failed = (e: unknown, what: string): never => {
+      if (STATUS_BY_NAME[(e as Error)?.name]) throw e;
+      o.logger.error(`${what} failed (${(e as Error)?.name ?? 'Error'})`);
+      throw new Error(`Could not ${what.toLowerCase()}`);
+    };
+
+    router.post(
+      '/:team/repo-credentials/status',
+      express.text({ type: () => true, limit: '64kb' }),
+      async (req, res) => {
+        const team = teamOf(req);
+        await authorize(req, team);
+        const url = urlOf(req);
+        try {
+          res.json(await repo.status(team, url));
+        } catch (e) {
+          failed(e, 'Read the repository credential status');
+        }
+      },
+    );
+
+    // The name is reserved: a GET (which would carry the URL in its query string) is refused
+    // instead of falling through to the generic secret status route.
+    router.get('/:team/repo-credentials/status', () => {
+      throw new NotFoundError('Use POST with a JSON body');
+    });
+
+    router.delete(
+      '/:team/repo-credentials',
+      express.text({ type: () => true, limit: '64kb' }),
+      async (req, res) => {
+        const team = teamOf(req);
+        const user = await authorizePlatform(req);
+        const url = urlOf(req);
+        let result;
+        try {
+          result = await repo.delete(team, url);
+        } catch (e) {
+          return failed(e, 'Delete the repository credential');
+        }
+        o.logger.info(
+          `${user} deleted Argo CD repo credential argocd/${result.reference} (deleted=${result.deleted})`,
+        );
+        return res.status(200).json(result);
+      },
+    );
   }
 
   // Raw text, parsed by hand: JSON.parse errors from body-parser can quote the input.
