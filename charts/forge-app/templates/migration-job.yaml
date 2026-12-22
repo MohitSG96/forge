@@ -1,6 +1,8 @@
 {{- if .Values.migration.command }}
-# Argo CD PreSync hook: runs before the new version rolls out. With a CNPG database the Cluster
-# is a PreSync hook too (database.yaml), so it exists before this Job starts.
+# Runs before the new version rolls out, as an Argo CD hook:
+#  - without CNPG: PreSync, before anything else;
+#  - with CNPG: Sync, wave 0. PreSync would run before the database exists. The Cluster is sync-wave
+#    -1 and Argo CD waits for it to be healthy (so its Secret exists), and the Rollout is wave 1.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -8,7 +10,7 @@ metadata:
   labels:
     {{- include "app.labels" . | nindent 4 }}
   annotations:
-    argocd.argoproj.io/hook: PreSync
+    argocd.argoproj.io/hook: {{ if .Values.database.cnpg.enabled }}Sync{{ else }}PreSync{{ end }}
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
     argocd.argoproj.io/sync-wave: "0"
 spec:

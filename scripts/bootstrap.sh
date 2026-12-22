@@ -335,6 +335,9 @@ helm --kube-context "$CONTEXT" upgrade --install argocd "$argocd_chart" \
 echo "  argocd ready"
 
 log "Root application -> infra/bootstrap/platform-apps"
+# Generated values deep-merged with FORGE_PLATFORM_VALUES (one key each, even for install: or cloud:).
+platform_values=$(python3 -I "$ROOT/scripts/lib/merge-values.py" "${FORGE_PLATFORM_VALUES:-}" \
+  repoURL="$FORGE_REPO_URL" targetRevision="$FORGE_REVISION" domain="$FORGE_DOMAIN" install.forgeOrg="$FORGE_GITHUB_ORG")
 k apply -f - >/dev/null <<EOF
 apiVersion: argoproj.io/v1alpha1
 kind: Application
@@ -354,12 +357,7 @@ spec:
     path: infra/bootstrap/platform-apps
     helm:
       valuesObject:
-        repoURL: $FORGE_REPO_URL
-        targetRevision: $FORGE_REVISION
-        domain: $FORGE_DOMAIN
-        install:
-          forgeOrg: $FORGE_GITHUB_ORG
-$(if [[ -n ${FORGE_PLATFORM_VALUES:-} ]]; then sed 's/^/        /' "$FORGE_PLATFORM_VALUES"; fi)
+$(printf '%s\n' "$platform_values" | sed 's/^/        /')
   syncPolicy:
     automated:
       prune: true

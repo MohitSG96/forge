@@ -8,13 +8,12 @@ metadata:
   labels:
     {{- include "app.labels" . | nindent 4 }}
   annotations:
+    # A normal resource, never a hook: a hook without a delete policy is deleted and recreated on
+    # every sync, which would wipe the database volumes. It is created before the migration Job
+    # (wave 0) and the Rollout (wave 1), and Argo CD waits for it to be healthy. Pruning or
+    # deleting the app leaves the database in place.
     argocd.argoproj.io/sync-wave: "-1"
-    {{- if .Values.migration.command }}
-    # The migration PreSync Job needs the database, and PreSync runs before everything else.
-    # A hook is applied again on every sync and is not pruned, so the data is never removed
-    # by removing the migration command.
-    argocd.argoproj.io/hook: PreSync
-    {{- end }}
+    argocd.argoproj.io/sync-options: Prune=false,Delete=false
 spec:
   instances: {{ .Values.database.cnpg.instances }}
   storage:

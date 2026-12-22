@@ -37,7 +37,7 @@ to one organisation.
 | Auth | Team's own auth, or a Forge Keycloak client (opt-in) | Forge never changes the team's auth code |
 | Routing | Team's gateway, or Traefik path rules (opt-in) | One route table in the portal |
 | Database | Team's database, or a Forge CloudNativePG cluster (opt-in) | `DATABASE_URL` is a secret reference |
-| Migrations | Team command run as an Argo CD PreSync Job, or outside Forge | Asked on the form |
+| Migrations | Team command run as an Argo CD hook (PreSync, or a Sync hook after the database when CNPG is used), or outside Forge | Asked on the form |
 
 Monitoring is the only part that is not optional. The other three are fallbacks a team can
 switch on.
@@ -66,7 +66,7 @@ switch on.
 | 18 | Env intake | `.env` parsed in the browser. Secret keys are suggested and the user confirms. The file is not stored. | [Security](security.md) |
 | 19 | Prod admission | Brought images are scanned, signed with Forge's key and admitted in prod by digest | [Security](security.md) |
 | 20 | Tenancy | Per-team namespaces, AppProject, NetworkPolicy, quota and portal permissions | [ADR 0018](../adr/0018-team-tenancy-and-onboarding.md) |
-| 21 | Migrations | Optional. A team command runs as a PreSync Job. | [Design](design.md) §3 |
+| 21 | Migrations | Optional. A team command runs as an Argo CD hook: PreSync, or a Sync hook after the Cluster is healthy when CNPG is used. | [Design](design.md) §3 |
 | 22 | Credential entry | A separate secrets endpoint. The scaffolder task carries reference names only. | [ADR 0017](../adr/0017-byo-secrets-intake.md) |
 | 23 | Portal health | Entity-page cards: Kubernetes, Argo CD, Grafana and logs | [ADR 0019](../adr/0019-portal-health-cards-and-grafana-viewer-token.md) |
 | 24 | Contract | Tiers, not a gate: 0 catalogued, 1 deployable, 2 observable, 3 secured | [Contract](contract.md) |

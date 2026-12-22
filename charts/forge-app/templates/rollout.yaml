@@ -6,6 +6,10 @@ metadata:
   name: {{ include "app.name" . }}
   labels:
     {{- include "app.labels" . | nindent 4 }}
+  {{- if and .Values.migration.command .Values.database.cnpg.enabled }}
+  annotations:
+    argocd.argoproj.io/sync-wave: "1" # after the database (-1) and the migration Job (0)
+  {{- end }}
 spec:
   {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.autoscaling.minReplicas }}

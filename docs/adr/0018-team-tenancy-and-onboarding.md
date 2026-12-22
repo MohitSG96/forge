@@ -16,13 +16,15 @@ be on GitHub, GitLab, Bitbucket or another host ([design](../byo/design.md) §2)
    Onboarding is gated by review. Files named `*.example.yaml` are ignored. `name` must equal the file
    name. `sourcePatterns` need a literal host and org. `gitopsRepoURL` is unique across teams and has no
    wildcard. `scripts/lib/check-teams.py` checks these in `make lint`.
-2. **Per team, Argo CD gets an AppProject `<team>` and an ApplicationSet `<team>-apps`.** The project's
-   source repos are the team's patterns, the Forge chart repo and the team's GitOps repo. Its
-   destinations are the team's namespaces. Its cluster-scoped whitelist is empty. It blacklists
-   NetworkPolicy, ResourceQuota and LimitRange, so a team cannot remove its own default deny or quota.
-   Application names are `<team>--<name>-<env>`, because Argo CD Application names are global. The
-   `--` separator is reserved: team names cannot contain it, and the chart fails on a release name
-   that does.
+2. **Per team, Argo CD gets an AppProject `byo-<team>` and an ApplicationSet `<team>-apps` in that
+   project.** The project's source repos are the team's patterns, the Forge chart repo and the team's
+   GitOps repo. Its destinations are the team's namespaces. Its cluster-scoped whitelist is empty. It
+   blacklists NetworkPolicy, ResourceQuota, LimitRange, Role and RoleBinding, so a team cannot remove
+   its own default deny or quota, and cannot create RBAC. The `byo-` prefix stops a team file from
+   overwriting platform projects such as `default` or `services`. The platform's portal Role comes from
+   the `byo-team-<team>` Application in the platform's own project. Application names are
+   `<team>--<name>-<env>`, because Argo CD Application names are global. The `--` separator is
+   reserved: team names cannot contain it, and the chart fails on a release name that does.
 3. **Namespaces `byo-<team>-dev`, `byo-<team>-prod` and `byo-<team>-build`,** each with a ResourceQuota
    and LimitRange. The `byo-` prefix keeps them out of the golden-path `services` project, whose
    `*-dev` glob would otherwise match them. The services project denies `!byo-*` and blacklists
@@ -30,10 +32,12 @@ be on GitHub, GitLab, Bitbucket or another host ([design](../byo/design.md) §2)
    `Delete=false`, so removing a team file does not delete them. Their data stays until an operator
    removes them.
 4. **NetworkPolicy: ingress default deny,** allowing Traefik, monitoring and the same namespace.
-   **Egress is open,** so apps can reach their own databases and external services.
+   **Egress is open,** so apps can reach their own databases and external services. A second policy,
+   `forge-cnpg-operator`, lets the CloudNativePG operator reach `cnpg.io/cluster` pods on TCP 8000.
+   Port 5432 is not opened. This port is to be confirmed live.
 5. **The GitOps repo is chosen per registration.** On GitHub, GitLab and Bitbucket, Forge opens a PR
    or MR. On other hosts it pushes a branch for the team to merge. Prod changes always go through review.
-6. **Repo credentials are per team.** Argo CD repository Secrets are labelled with the team project,
+6. **Repo credentials are per team.** Argo CD repository Secrets are labelled `project: byo-<team>`,
    so only that project can use them.
 7. **Portal permissions follow team membership** (Keycloak group).
 

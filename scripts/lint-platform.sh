@@ -30,6 +30,22 @@ for values in "$ROOT"/charts/forge-app/ci/*.yaml; do
   helm template "app-$v" "$ROOT/charts/forge-app" -f "$values" -n acme-dev "${APP_API[@]}" > "$OUT/forge-app-$v.yaml"
   "${KUBECONFORM[@]}" "$OUT/forge-app-$v.yaml" | sed 's/^/    /'
 done
+# CNPG: the database is a normal resource, never a hook (a hook would be recreated, wiping the
+# volumes); the migration Job is a Sync hook (wave 0) with it, a PreSync hook without it.
+python3 -I - "$OUT/forge-app-cnpg.yaml" "$OUT/forge-app-ingress-config-migration.yaml" <<'PY'
+import sys, yaml
+def ann(d): return d["metadata"].get("annotations", {})
+cn = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
+cluster = next(d for d in cn if d["kind"] == "Cluster")
+assert "argocd.argoproj.io/hook" not in ann(cluster), "the CNPG Cluster must never be a hook"
+assert ann(cluster)["argocd.argoproj.io/sync-options"] == "Prune=false,Delete=false"
+assert ann(cluster)["argocd.argoproj.io/sync-wave"] == "-1"
+assert ann(next(d for d in cn if d["kind"] == "Job"))["argocd.argoproj.io/hook"] == "Sync"
+assert ann(next(d for d in cn if d["kind"] == "Rollout"))["argocd.argoproj.io/sync-wave"] == "1"
+mg = [d for d in yaml.safe_load_all(open(sys.argv[2])) if d]
+assert ann(next(d for d in mg if d["kind"] == "Job"))["argocd.argoproj.io/hook"] == "PreSync"
+print("  forge-app: CNPG Cluster is not a hook; migration is Sync (CNPG) or PreSync")
+PY
 # The schema is the contract: each of these must fail to render.
 ok_values="$ROOT/charts/forge-app/ci/service.yaml"
 reject() { # reject <description> <helm --set args...>
@@ -115,8 +131,25 @@ proj = next(d for d in docs if d["kind"] == "AppProject")
 assert sorted(x["namespace"] for x in proj["spec"]["destinations"]) == ["byo-acme-dev", "byo-acme-prod"]
 assert proj["spec"]["clusterResourceWhitelist"] == [], "team project must allow no cluster-scoped kinds"
 appset = next(d for d in docs if d["kind"] == "ApplicationSet")
+assert proj["metadata"]["name"] == "byo-acme", "team AppProject must be byo-<team>"
+assert appset["spec"]["template"]["spec"]["project"] == "byo-acme"
+bl = {(b["group"], b["kind"]) for b in proj["spec"]["namespaceResourceBlacklist"]}
+for want in [("rbac.authorization.k8s.io", "Role"), ("rbac.authorization.k8s.io", "RoleBinding"), ("networking.k8s.io", "NetworkPolicy")]:
+    assert want in bl, want
+np = [d for d in docs if d["kind"] == "NetworkPolicy" and d["metadata"]["name"] == "forge-cnpg-operator"]
+assert len(np) == 3 and all(n["spec"]["ingress"][0]["ports"] == [{"protocol": "TCP", "port": 8000}] for n in np)
 assert appset["spec"]["template"]["metadata"]["name"].startswith("acme--"), "Application names are <team>--<name>-<env>"
 print("  byo-team: byo- namespaces, no cluster-scoped kinds, <team>-- application names")
+PY
+# bootstrap.sh merges FORGE_PLATFORM_VALUES into the generated values: one install key, both values.
+printf 'install:\n  forgeConfigRepo: https://git.example/cfg.git\ncloud:\n  provider: aws\n' > "$OUT/platform-values.yaml"
+python3 -I "$ROOT/scripts/lib/merge-values.py" "$OUT/platform-values.yaml" repoURL=r targetRevision=main domain=d install.forgeOrg=acme > "$OUT/merged.yaml"
+python3 -I - "$OUT/merged.yaml" <<'PY'
+import sys, yaml
+v = yaml.safe_load(open(sys.argv[1]))
+assert v["install"] == {"forgeOrg": "acme", "forgeConfigRepo": "https://git.example/cfg.git"} and v["cloud"] == {"provider": "aws"}, v
+assert open(sys.argv[1]).read().count("install:") == 1
+print("  merge-values: FORGE_PLATFORM_VALUES with install: merges into one key")
 PY
 # Team files: names, unique repos, and each one must satisfy the chart schema.
 python3 -I "$ROOT/scripts/lib/check-teams.py" "$ROOT/teams" "$OUT/teams"
@@ -260,12 +293,19 @@ bl = {(b["group"], b["kind"]) for b in proj["spec"]["namespaceResourceBlacklist"
 for want in [("networking.k8s.io", "NetworkPolicy"), ("rbac.authorization.k8s.io", "Role"), ("rbac.authorization.k8s.io", "RoleBinding")]:
     assert want in bl, want
 assert any(d["metadata"]["name"] == "byo-teams" for d in docs if d["kind"] == "ApplicationSet")
+byoapp = next(d for d in docs if d["kind"] == "ApplicationSet" and d["metadata"]["name"] == "byo-teams")
+assert byoapp["spec"]["template"]["spec"]["project"] == "default", "the platform byo-team Application must not run in a team project"
+taken = {d["metadata"]["name"] for d in docs if d["kind"] == "AppProject"} | {"default"}
+assert not any(t.startswith("byo-") for t in taken), "platform AppProjects must not use the byo- prefix"
 kyv = [d for f in glob.glob(sys.argv[2] + "/*.yaml") for d in yaml.safe_load_all(open(f)) if d]
 vap = next(d for d in kyv if d["kind"] == "ValidatingAdmissionPolicy")
 assert "system:serviceaccount:portal:forge-portal" in vap["spec"]["matchConditions"][0]["expression"]
 bind = next(d for d in kyv if d["kind"] == "ValidatingAdmissionPolicyBinding")
 assert bind["spec"]["validationActions"] == ["Deny"]
 assert bind["spec"]["matchResources"]["namespaceSelector"]["matchLabels"] == {"app.kubernetes.io/managed-by": "forge-byo-team"}
+hosts = next(d for d in kyv if d["kind"] == "ValidatingPolicy" and d["metadata"]["name"] == "forge-byo-hosts")
+covered = {r for rule in hosts["spec"]["matchConstraints"]["resourceRules"] for r in rule["resources"]}
+assert {"ingressroutes", "ingressroutetcps", "ingresses", "certificates", "httproutes", "tlsroutes"} <= covered, covered
 assert any(d["kind"] == "ValidatingPolicy" and d["metadata"]["name"] == "forge-byo-hosts" and d["spec"]["validationActions"] == ["Deny"] for d in kyv)
 ghcr = next(d for d in kyv if d["metadata"]["name"] == "forge-ghcr-pull")
 assert any("forge-byo-team" in c["expression"] for c in ghcr["spec"]["matchConditions"]), "ghcr-pull must skip byo namespaces"

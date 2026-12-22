@@ -31,6 +31,12 @@ exposed in task logs, and earlier advisories covered dry-run responses and log r
    user confirms. Plain keys go to `values.yaml`. Secret keys go to the endpoint. The file is not stored.
 5. **Secret keys are refused for `VITE_*` names,** because those values are public in the bundle.
 6. **Expiry dates** are stored with each token. The portal warns before they pass.
+7. **`DescribeSecret` is open on the name, `PutSecretValue` is tag-gated.** The AWS store describes the
+   secret before it writes. `DescribeSecret` on `<prefix>/byo-*/*` has no tag condition. A name that
+   does not exist then returns "not found", not "access denied". The store can therefore tell create
+   from update without reading any value. `PutSecretValue` keeps the `managed-by` tag condition, so the
+   store cannot overwrite a secret that another tool owns. The change is recorded here because it
+   relaxes one permission on purpose.
 
 ## Alternatives considered
 - **Scaffolder secret fields.** The built-in way to take a secret in a template. Rejected: the value

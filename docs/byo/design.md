@@ -36,6 +36,10 @@ Self-installed copies and the shared instance use the same chart. The difference
 
 A separate `byoTeams.enabled` switch turns the team ApplicationSet on or off.
 
+`FORGE_PLATFORM_VALUES` names a values file. `scripts/lib/merge-values.py` deep-merges it into the
+generated root values, and the file wins on conflicts. An install can therefore override `install.*`
+without writing a duplicate key.
+
 The hardcoded `dev-forge-tiger` values are replaced by these keys in the AppProject,
 `gitopsRepoURL`, the portal `app-config*.yaml` files and `scripts/bootstrap.sh`. Existing golden
 paths keep working with the current values.
@@ -58,14 +62,20 @@ gates it.
      `forge.dev/team`, and the annotation `forge.dev/domain`. They carry `Delete=false`, so
      removing a team file leaves them in place.
    - A NetworkPolicy: default deny on ingress, allowing Traefik, monitoring and the same namespace. Egress is open.
-   - An AppProject `<team>`. Its `sourceRepos` are the team's source patterns, the Forge chart repo
-     and the team's GitOps repo (the GitOps repo is needed as a values source). Its destinations
+   - An AppProject `byo-<team>`. Its `sourceRepos` are the team's source patterns, the Forge chart
+     repo and the team's GitOps repo (the GitOps repo is needed as a values source). Its destinations
      are the team's namespaces. Its cluster-scoped whitelist is empty. It blacklists NetworkPolicy,
-     ResourceQuota and LimitRange, so a team cannot remove its own default deny or quota.
-   - An ApplicationSet `<team>-apps` with a git generator on the team's GitOps repo. Application
-     names are `<team>--<name>-<env>`, because Argo CD Application names are global. The `--`
-     separator is reserved: a team name cannot contain `--`, and the chart fails if a release name
-     contains `--`.
+     ResourceQuota, LimitRange, Role and RoleBinding, so a team cannot remove its own default deny or
+     quota, and cannot create RBAC. The platform's portal Role comes from the `byo-team-<team>`
+     Application in the platform's own project, not from the team project. The project is named
+     `byo-<team>` so that a team file cannot overwrite platform projects such as `default` or `services`.
+   - An ApplicationSet `<team>-apps` in project `byo-<team>`, with a git generator on the team's
+     GitOps repo. Application names are `<team>--<name>-<env>`, because Argo CD Application names are
+     global. The `--` separator is reserved: a team name cannot contain `--`, and the chart fails if a
+     release name contains `--`.
+   - A second NetworkPolicy, `forge-cnpg-operator`, in each team namespace. It lets the CloudNativePG
+     operator (namespace from the `cnpgNamespace` value, default `cnpg-system`) reach pods labelled
+     `cnpg.io/cluster` on TCP 8000. Port 5432 is not opened. This port is to be confirmed live.
    - A ServiceAccount in `byo-<team>-build` for Argo Workflows.
 4. The golden-path `services` AppProject denies the `!byo-*` namespaces and blacklists
    NetworkPolicy, Role and RoleBinding. Golden-path services therefore cannot land in a team
@@ -75,7 +85,7 @@ gates it.
 6. The config repo defaults to this repo (the `teams/` folder, at its tracked revision).
    `install.forgeConfigRepo` overrides it.
 7. A portal action writes the Argo CD repository credentials as Secrets in the `argocd`
-   namespace, labelled with `project: <team>`. Only that team's project can use them.
+   namespace, labelled with `project: byo-<team>`. Only that team's project can use them.
 
 Checks on team files, run by `scripts/lib/check-teams.py` in `make lint`:
 
@@ -105,8 +115,8 @@ a copied chart per app.
 | `envFromSecret` | Names of Kubernetes Secrets to load as environment. `ghcr-pull` is denied. |
 | `configFiles` | Path and content pairs, mounted from a ConfigMap (used for gateway route tables). Paths cannot be under `/tmp` or `/etc/forge-ca`, and `..` is rejected. |
 | `ingress` | Host and path rules on the team's API host, as a Traefik IngressRoute |
-| `migration.command` | Runs as an Argo CD PreSync Job. It mounts only `/tmp`, `forge-ca` and the writable paths. |
-| `database.cnpg.enabled` | Creates a CloudNativePG cluster (opt-in). With a migration, the Cluster is a PreSync hook too, which avoids a deadlock between the two. |
+| `migration.command` | Without CNPG: an Argo CD PreSync Job. With CNPG: a Sync hook in wave 0, after the Cluster is healthy (see below). It mounts only `/tmp`, `forge-ca` and the writable paths. |
+| `database.cnpg.enabled` | Creates a CloudNativePG cluster (opt-in). The Cluster is never an Argo CD hook. It has sync-wave -1 and `Prune=false,Delete=false`, so a deploy cannot delete the database. With CNPG, the migration Job is a Sync hook in wave 0 (`BeforeHookCreation`, `backoffLimit: 3`), after the Cluster is healthy. The Rollout is wave 1. |
 | `oidc` | Keycloak client settings (opt-in). Setting it adds `OIDC_ISSUER_URL` and `OIDC_AUDIENCE`. |
 | `metrics.path` | Optional ServiceMonitor, only if the app declares `/metrics` |
 | `probe.enabled` | Creates a blackbox `Probe` on the health path (on by default). Skipped if the Probe CRD is absent. The probe prober is fixed by the platform; the chart no longer takes a `probe.prober` value. |
@@ -127,8 +137,10 @@ when the app has an ingress.
 - `ingress.tls.clusterIssuer` is not configurable. It is pinned to the platform issuer
   (`forge-local-ca` locally).
 - A Kyverno ValidatingPolicy, `forge-byo-hosts` (`infra/platform/kyverno/byo-hosts.yaml`), denies
-  IngressRoute, Ingress and Certificate objects in byo namespaces whose hosts fall outside
-  `<team>.<domain>`. IngressRoute rules must be `Host(`h`)`, optionally `&& PathPrefix(...)`.
+  IngressRoute, IngressRouteTCP, Ingress, Gateway API HTTPRoute and TLSRoute, and Certificate objects
+  in byo namespaces whose hosts fall outside `<team>.<domain>`. An IngressRouteTCP `HostSNI` must be
+  inside `<team>.<domain>`, and `HostSNI(`*`)` is rejected. An HTTPRoute or TLSRoute must set
+  `spec.hostnames`, and each name must be inside the team domain. IngressRoute rules must be `Host(`h`)`, optionally `&& PathPrefix(...)`.
   Certificates may set only `dnsNames` and `commonName`.
 - **Not yet tested on a cluster.** The CEL policies are written but have not been run against a
   live cluster.

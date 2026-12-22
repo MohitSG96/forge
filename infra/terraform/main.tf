@@ -160,13 +160,23 @@ module "portal_pod_identity" {
       byo_secrets_write = {
         sid       = "ByoSecretsWrite"
         effect    = "Allow"
-        actions   = ["secretsmanager:PutSecretValue", "secretsmanager:DescribeSecret"]
+        actions   = ["secretsmanager:PutSecretValue"]
         resources = [local.byo_secret_arn]
         condition = [{
           test     = "StringEquals"
           variable = "aws:ResourceTag/app.kubernetes.io/managed-by"
           values   = [local.byo_managed_by]
         }]
+      }
+      # DescribeSecret has no tag condition: for a secret that does not exist yet, a conditioned
+      # Describe would return AccessDenied instead of ResourceNotFound, and the portal would never
+      # reach CreateSecret. It returns metadata only, never a value. NOTE: confirm this behaviour
+      # against real Secrets Manager (not testable offline).
+      byo_secrets_describe = {
+        sid       = "ByoSecretsDescribe"
+        effect    = "Allow"
+        actions   = ["secretsmanager:DescribeSecret"]
+        resources = [local.byo_secret_arn]
       }
       byo_secrets_create = {
         sid       = "ByoSecretsCreate"

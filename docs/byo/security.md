@@ -65,8 +65,10 @@ ServiceAccount's Secret writes in byo namespaces to Forge-labelled Opaque Secret
   `app.kubernetes.io/managed-by=forge-secrets`. The two tag keys `app.kubernetes.io/managed-by`
   and `forge.dev/team` are set when the secret is created. The create race is handled.
 - The pod identity has these permissions, all scoped to `<prefix>/byo-*/*`:
-  - `PutSecretValue` and `DescribeSecret`, only when the resource has the tag `managed-by`
-    (`aws:ResourceTag` condition)
+  - `DescribeSecret` on `<prefix>/byo-*/*`, without a tag condition. A name that does not exist then
+    returns "not found" rather than "access denied", so the store can tell create from update without
+    reading any value.
+  - `PutSecretValue`, only when the resource has the tag `managed-by` (`aws:ResourceTag` condition)
   - `CreateSecret` and `TagResource`, only when the request carries the `managed-by` tag
     (`aws:RequestTag`), limited to the two tag keys (`aws:TagKeys`) and to the `secretsmanager:Name` condition
   - No `GetSecretValue`, so the portal cannot read values back.
@@ -114,16 +116,17 @@ brought images use a key.
 
 | Guardrail | Effect |
 |---|---|
-| AppProject per team | A team's apps can use only its own repos and namespaces. The cluster-scoped whitelist is empty. It blacklists NetworkPolicy, ResourceQuota and LimitRange, so a team cannot remove its own default deny or quota. |
+| AppProject per team | Named `byo-<team>`, so a team file cannot overwrite `default` or `services`. A team's apps can use only its own repos and namespaces. The cluster-scoped whitelist is empty. It blacklists NetworkPolicy, ResourceQuota, LimitRange, Role and RoleBinding, so a team cannot remove its own default deny or quota, and cannot create RBAC. |
 | Golden-path `services` project | Denies the `!byo-*` namespaces and blacklists NetworkPolicy, Role and RoleBinding. The deny covers the in-cluster server URL only. |
 | Namespaces `byo-<team>-dev`, `byo-<team>-prod`, `byo-<team>-build` | Separate per team and per environment. Labelled `app.kubernetes.io/managed-by: forge-byo-team` and `forge.dev/team`. |
 | Team names | Cannot start with `byo-` or contain `--`. The chart fails if a release name contains `--`. |
-| Hosts | `ingress.host` must be `<team>.<domain>` or end with `.<team>.<domain>`. The issuer is pinned by the platform. The Kyverno policy `forge-byo-hosts` denies hosts outside that domain (not yet tested live). |
-| NetworkPolicy | Ingress is denied by default. It is allowed from Traefik, monitoring and the same namespace. Egress is open, so apps can reach their databases and the internet. |
+| Hosts | `ingress.host` must be `<team>.<domain>` or end with `.<team>.<domain>`. The issuer is pinned by the platform. The Kyverno policy `forge-byo-hosts` covers IngressRoute, IngressRouteTCP (`HostSNI` inside the team domain; `HostSNI(`*`)` rejected), Ingress, Gateway API HTTPRoute and TLSRoute (`spec.hostnames` required, inside the team domain), and Certificate. It is not yet tested live. |
+| NetworkPolicy | Ingress is denied by default. It is allowed from Traefik, monitoring and the same namespace. A second policy, `forge-cnpg-operator`, lets the CloudNativePG operator reach `cnpg.io/cluster` pods on TCP 8000 (5432 is not opened; to be confirmed live). Egress is open, so apps can reach their databases and the internet. |
+| Teams and RBAC | Teams cannot create Role or RoleBinding (blacklisted in the team project). The portal's own Role comes from the platform's `byo-team-<team>` Application. |
 | ResourceQuota and LimitRange | Caps CPU, memory and object counts per team |
 | Chart hardening | `ghcr-pull` is denied in `envFromSecret` and `imagePullSecrets`. The `ghcr-pull` copy policy skips byo namespaces. Analysis templates and arguments are restricted. `..` is rejected in paths. |
 | Portal permissions | A user acts only on the teams they are a direct member of (catalog group `group:default/<team>`, synced from Keycloak). Group `platform` can act on any team. |
-| Argo CD repo credentials | Labelled with the team project, so one team cannot use another's |
+| Argo CD repo credentials | Labelled `project: byo-<team>`, so one team cannot use another's |
 | Pod logs | The `kubernetes.proxy` permission is given to group `platform` only (see below) |
 
 ## Shared Grafana Viewer token
@@ -171,6 +174,11 @@ These are open risks in the week-7 design. Each one is accepted or tracked, not 
   BYO images are not verified in prod until then.
 - **Negation covers one URL.** The `services` project's `!byo-*` deny covers the in-cluster server URL
   only. Another cluster registered in Argo CD is not covered.
+- **IAM tag behaviour is unconfirmed live.** The tag conditions (`aws:ResourceTag` on `PutSecretValue`,
+  `aws:RequestTag` and `aws:TagKeys` on `CreateSecret` and `TagResource`) and the open `DescribeSecret`
+  have not been tested against AWS.
+- **CNPG port is unconfirmed live.** The `forge-cnpg-operator` NetworkPolicy opens TCP 8000 only. Whether
+  the operator needs 5432, or any other port, is to be confirmed on a cluster.
 
 ## Related
 

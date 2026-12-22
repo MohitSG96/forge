@@ -18,7 +18,7 @@ domain `<domain>`.
    (`registry.example.com/acme`), **Quota** (`small`, `medium` or `large`).
 3. The action opens a PR that adds `teams/acme.yaml` to the Forge config repo.
 4. The platform team reviews and merges it.
-5. Argo CD creates `byo-acme-dev`, `byo-acme-prod` and `byo-acme-build`, the `acme` AppProject, the NetworkPolicy
+5. Argo CD creates `byo-acme-dev`, `byo-acme-prod` and `byo-acme-build`, the `byo-acme` AppProject, the NetworkPolicy
    and the quota. A portal action then writes the repo credentials for the team's project.
 
 ## 2. Register a service: "use my image"
@@ -92,7 +92,7 @@ domain `<domain>`.
 1. In step 2 or 3, answer **Need migrations on deploy?** `Yes`.
 2. **Migration command:** for example `npm run db:migrate`. The command reads `DATABASE_URL`
    from the secret set in the Env step.
-3. Forge runs the command as an Argo CD PreSync Job before each sync. The command must be safe
+3. Forge runs the command as an Argo CD hook before each sync: a PreSync Job, or, when the app uses a Forge CloudNativePG database, a Sync hook that runs after the database is healthy. The command must be safe
    to run again.
 4. If you answer `No`, run migrations yourself outside Forge.
 

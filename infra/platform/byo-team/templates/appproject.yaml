@@ -3,7 +3,7 @@
 apiVersion: argoproj.io/v1alpha1
 kind: AppProject
 metadata:
-  name: {{ .Values.team }}
+  name: byo-{{ .Values.team }}
   namespace: argocd
   labels:
     {{- include "byo.labels" . | nindent 4 }}
@@ -30,3 +30,9 @@ spec:
       kind: LimitRange
     - group: networking.k8s.io
       kind: NetworkPolicy
+    # The portal's Role/RoleBinding come from the platform's byo-team Application (project
+    # default), not from this project, so a team cannot grant itself RBAC.
+    - group: rbac.authorization.k8s.io
+      kind: Role
+    - group: rbac.authorization.k8s.io
+      kind: RoleBinding

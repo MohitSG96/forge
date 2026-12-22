@@ -22,6 +22,7 @@ portal:
 # Namespaces that may reach every team namespace (NetworkPolicy ingress allow-list).
 traefikNamespace: traefik
 monitoringNamespace: monitoring
+cnpgNamespace: cnpg-system # CloudNativePG operator (12-cloudnative-pg.yaml)
 
 # Per-environment ResourceQuota and the LimitRange defaults, by size.
 sizes:
