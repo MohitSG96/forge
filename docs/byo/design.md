@@ -1,11 +1,11 @@
 # BYO design
 
 - **Status:** Proposed. Planned for weeks 7 to 12. Week 7 code (install values, the `byo-team`
-  chart and ApplicationSet, the `forge-app` chart, the secrets plugin, the policies) is on branch
-  merged to `main` (PR #13). The policies were tested on a kind cluster on 2026-12-22; results are in
+  chart and ApplicationSet, the `forge-app` chart, the secrets plugin, the policies) is merged to
+  `main` (PR #13). The policies were tested on a kind cluster on 2026-12-22; results are in
   [Security: known limits](security.md#known-limits). Later weeks are not built.
 - **Overview:** [Bring your own apps](index.md)
-- **Decisions:** [0015](../adr/0015-byo-apps-and-tiered-contract.md) to [0019](../adr/0019-portal-health-cards-and-grafana-viewer-token.md)
+- **Decisions:** [0015](../adr/0015-byo-apps-and-tiered-contract.md) to [0020](../adr/0020-byo-repo-credentials-via-secrets-endpoint.md)
 
 ## Context
 
@@ -84,8 +84,9 @@ gates it.
 5. Team names cannot start with `byo-`.
 6. The config repo defaults to this repo (the `teams/` folder, at its tracked revision).
    `install.forgeConfigRepo` overrides it.
-7. A portal action writes the Argo CD repository credentials as Secrets in the `argocd`
-   namespace, labelled with `project: byo-<team>`. Only that team's project can use them.
+7. The Argo CD repository credentials are Secrets in the `argocd` namespace, labelled with
+   `project: byo-<team>`. Only that team's project can use them. Values are entered through the
+   secrets endpoint, not written by a scaffolder action ([ADR 0020](../adr/0020-byo-repo-credentials-via-secrets-endpoint.md)).
 
 Checks on team files, run by `scripts/lib/check-teams.py` in `make lint`:
 
@@ -193,6 +194,12 @@ The values go straight to a K8s Secret (local) or AWS Secrets Manager (cloud), c
 `forge.secrets.store`. The template receives only the reference. Details are in
 [Security](security.md) and [ADR 0017](../adr/0017-byo-secrets-intake.md).
 
+Argo CD repository credentials use a separate route, `POST /api/forge-secrets/:team/repo-credentials`,
+with body `{url, username, token}` (HTTPS) or `{url, sshPrivateKey}` (SSH). It always writes a K8s Secret
+in `argocd`. A status route (POST with `{url}`) and a platform-only `DELETE` exist too. The URL must match
+the team's `sourceRepos`. See [Security](security.md#argo-cd-repository-credentials) and
+[ADR 0020](../adr/0020-byo-repo-credentials-via-secrets-endpoint.md).
+
 ### Actions
 
 New actions live in `portal/plugins/scaffolder-forge-actions/src/actions/byo/`. Each has zod
@@ -202,7 +209,7 @@ inputs, is idempotent, supports dry-run, and never logs secret inputs.
 |---|---|
 | `forge:repo:analyze` | Detects the stack (Dockerfile, `package.json` dependencies such as `vite` and `@module-federation/*`, `pyproject.toml`, workspace markers). Prefills port, Dockerfile and kind. |
 | `forge:byo:secret-refs` | Checks that the referenced Secrets exist. In cloud mode, adds the ExternalSecret. |
-| `forge:byo:repo-credentials` | Writes the Argo CD repository Secret, scoped to the team project |
+| `forge:byo:repo-credentials` | Checks that the team's Argo CD repository credential exists, from the team's index ConfigMap. Takes no values. Returns `secretName` and `project` ([ADR 0020](../adr/0020-byo-repo-credentials-via-secrets-endpoint.md)). |
 | `forge:byo:build` | Submits a Workflow from the `forge-build` WorkflowTemplate and returns a UI link |
 | `forge:byo:sign-image` | For "use my image": pulls by digest, runs Trivy and Syft, and signs |
 | `forge:byo:catalog-entity` | Adds or updates the catalog entity in the Forge-side catalog file (PR) |

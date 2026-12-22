@@ -23,3 +23,4 @@ New ADR: `/new-adr` skill, or copy [0000-template.md](0000-template.md).
 | [0017](0017-byo-secrets-intake.md) | Secrets for brought-in apps: a separate endpoint, no scaffolder secret fields | Proposed |
 | [0018](0018-team-tenancy-and-onboarding.md) | Team tenancy and onboarding | Proposed |
 | [0019](0019-portal-health-cards-and-grafana-viewer-token.md) | Portal health cards and the shared Grafana Viewer token | Proposed |
+| [0020](0020-byo-repo-credentials-via-secrets-endpoint.md) | BYO repo credentials through the secrets endpoint, stored as Argo CD Secrets | Accepted |
