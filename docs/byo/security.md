@@ -1,8 +1,8 @@
 # BYO security
 
 - **Status:** Proposed. Planned for weeks 7 to 12. Week 7 code is on branch
-  `week-7-byo-foundation`, not merged. The CEL policies and the IAM policy are not yet tested on a
-  cluster or in AWS.
+  merged to `main` (PR #13). The policies were tested on a kind cluster and the IAM policy with the
+  AWS IAM policy simulator on 2026-12-22; see [Known limits](#known-limits).
 - **Decisions:** [ADR 0017](../adr/0017-byo-secrets-intake.md) (secrets),
   [ADR 0018](../adr/0018-team-tenancy-and-onboarding.md) (tenancy),
   [ADR 0019](../adr/0019-portal-health-cards-and-grafana-viewer-token.md) (portal health)
@@ -71,6 +71,9 @@ ServiceAccount's Secret writes in byo namespaces to Forge-labelled Opaque Secret
   - `PutSecretValue`, only when the resource has the tag `managed-by` (`aws:ResourceTag` condition)
   - `CreateSecret` and `TagResource`, only when the request carries the `managed-by` tag
     (`aws:RequestTag`), limited to the two tag keys (`aws:TagKeys`) and to the `secretsmanager:Name` condition
+  - `TagResource` also requires that the secret's existing `managed-by` tag, if any, is
+    `forge-secrets` (`StringEqualsIfExists` on `aws:ResourceTag`), so the portal cannot re-tag a secret
+    that another tool owns and then overwrite it
   - No `GetSecretValue`, so the portal cannot read values back.
   - KMS permissions only when a key variable is set.
 - The config keys are under `forge.secrets.*`: `store`, `platformGroup`, `teamPattern`, `maxKeys`,
@@ -120,8 +123,8 @@ brought images use a key.
 | Golden-path `services` project | Denies the `!byo-*` namespaces and blacklists NetworkPolicy, Role and RoleBinding. The deny covers the in-cluster server URL only. |
 | Namespaces `byo-<team>-dev`, `byo-<team>-prod`, `byo-<team>-build` | Separate per team and per environment. Labelled `app.kubernetes.io/managed-by: forge-byo-team` and `forge.dev/team`. |
 | Team names | Cannot start with `byo-` or contain `--`. The chart fails if a release name contains `--`. |
-| Hosts | `ingress.host` must be `<team>.<domain>` or end with `.<team>.<domain>`. The issuer is pinned by the platform. The Kyverno policy `forge-byo-hosts` covers IngressRoute, IngressRouteTCP (`HostSNI` inside the team domain; `HostSNI(`*`)` rejected), Ingress, Gateway API HTTPRoute and TLSRoute (`spec.hostnames` required, inside the team domain), and Certificate. It is not yet tested live. |
-| NetworkPolicy | Ingress is denied by default. It is allowed from Traefik, monitoring and the same namespace. A second policy, `forge-cnpg-operator`, lets the CloudNativePG operator reach `cnpg.io/cluster` pods on TCP 8000 (5432 is not opened; to be confirmed live). Egress is open, so apps can reach their databases and the internet. |
+| Hosts | `ingress.host` must be `<team>.<domain>` or end with `.<team>.<domain>`. The issuer is pinned by the platform. The Kyverno policy `forge-byo-hosts` covers IngressRoute, IngressRouteTCP (`HostSNI` inside the team domain; `HostSNI(`*`)` rejected), Ingress, Gateway API HTTPRoute and TLSRoute (`spec.hostnames` required, inside the team domain), and Certificate. Tested live except HTTPRoute and TLSRoute ([known limits](#known-limits)). |
+| NetworkPolicy | Ingress is denied by default. It is allowed from Traefik, monitoring and the same namespace. A second policy, `forge-cnpg-operator`, lets the CloudNativePG operator reach `cnpg.io/cluster` pods on TCP 8000 (5432 is not opened; 8000 is enough, tested live). Egress is open, so apps can reach their databases and the internet. |
 | Teams and RBAC | Teams cannot create Role or RoleBinding (blacklisted in the team project). The portal's own Role comes from the platform's `byo-team-<team>` Application. |
 | ResourceQuota and LimitRange | Caps CPU, memory and object counts per team |
 | Chart hardening | `ghcr-pull` is denied in `envFromSecret` and `imagePullSecrets`. The `ghcr-pull` copy policy skips byo namespaces. Analysis templates and arguments are restricted. `..` is rejected in paths. |
@@ -163,22 +166,23 @@ file by mistake. `scripts/lib/check-teams.py` checks team files in `make lint`.
 
 ## Known limits
 
-These are open risks in the week-7 design. Each one is accepted or tracked, not solved.
+Tested on 2026-12-22: the Kubernetes items on a fresh kind cluster (Kubernetes 1.37, Argo CD 3.6,
+Kyverno 1.20) with a throwaway team, and the IAM policy with the AWS IAM policy simulator. "Open" items
+are accepted or tracked, not solved.
 
-- **Portal read gap.** RBAC cannot filter Secrets by label. The portal can still `get` any Secret in
-  byo namespaces, and it mounts an API token (`automountServiceAccountToken: true`). The VAP limits
-  writes, not reads. This is accepted for now.
-- **Policies untested live.** The CEL ValidatingPolicies (`forge-byo-hosts`, the Secret VAP) and the
-  deny entries in the `services` project have not been run against a cluster.
-- **No per-run prod gate yet.** Until weeks 9 to 11, the prod ApplicationSet tracks the team's HEAD.
-  BYO images are not verified in prod until then.
-- **Negation covers one URL.** The `services` project's `!byo-*` deny covers the in-cluster server URL
-  only. Another cluster registered in Argo CD is not covered.
-- **IAM tag behaviour is unconfirmed live.** The tag conditions (`aws:ResourceTag` on `PutSecretValue`,
-  `aws:RequestTag` and `aws:TagKeys` on `CreateSecret` and `TagResource`) and the open `DescribeSecret`
-  have not been tested against AWS.
-- **CNPG port is unconfirmed live.** The `forge-cnpg-operator` NetworkPolicy opens TCP 8000 only. Whether
-  the operator needs 5432, or any other port, is to be confirmed on a cluster.
+| Item | Status | Result |
+|---|---|---|
+| `services` project `!byo-*` deny | Verified | Argo CD rejects a `services` Application aimed at `byo-<team>-dev` ("do not match any of the allowed destinations"); a control aimed at another `*-dev` namespace gets no destination error, so the deny wins over the `*-dev` glob. |
+| `forge-byo-hosts` policy | Verified, partly | 13 of 13 cases correct: platform hosts, another team's host, a look-alike suffix (`evil<team>`), an `\|\|` clause, `HostSNI(*)`, and Certificates or Ingresses for platform hosts are denied; the team's own hosts are allowed. `HTTPRoute` and `TLSRoute` are untested because the Gateway API CRDs are not installed. |
+| Portal Secret VAP | Verified | As the portal ServiceAccount: unlabelled create, non-Opaque type, taking over a foreign Secret and dropping the label are denied; a labelled create and a replace that keeps the label are allowed. RBAC denies `patch`, `delete`, `list` and every non-team namespace. |
+| Portal read gap | Open, accepted | Confirmed: the portal can `get` any Secret in a byo namespace (RBAC cannot filter by label) but cannot `list` them. The VAP limits writes, not reads. |
+| `ghcr-pull` exclusion | Verified | Not copied into `byo-*` namespaces; still present in golden-path namespaces. |
+| CNPG operator port | Verified | A CNPG Cluster in a team namespace became healthy in about 30 s. The operator reaches TCP 8000; 5432 is closed to it, and other namespaces are blocked on both. 8000 is enough. |
+| IAM tag conditions | Verified (simulator) | `DescribeSecret` is allowed on any `byo-*` name, so a new name gets "not found" and the store reaches `CreateSecret`. Put on untagged, other-owner or platform paths, `GetSecretValue`, creates without the tag, with an extra tag key or outside `byo-*`, and `UntagResource` are all denied. |
+| Claiming an untagged secret under `byo-*` | Open, accepted | `TagResource` uses `StringEqualsIfExists` on the resource tag because AWS does not document which resource tags a secret has while `CreateSecret` is authorised. So a secret that someone else created under `byo-*` without a `managed-by` tag can still be tagged, then overwritten, by a compromised portal. Nothing else writes under `byo-*` (Terraform and External Secrets use other paths), and the portal code never tags an existing secret. Closing it needs a live AWS test of a strict `StringEquals`. |
+| Secrets endpoint in a running portal | Partly verified | The plugin loads with the Kubernetes store; unauthenticated calls get 401. An authenticated write from a signed-in user is untested. |
+| No per-run prod gate | Open, planned | Until weeks 9 to 11, the prod ApplicationSet tracks the team's HEAD, and BYO images are not verified in prod. |
+| Negation covers one URL | Open, accepted | The `!byo-*` deny covers the in-cluster server URL only. Only that server is registered today; another cluster added to Argo CD would need its own deny entry. |
 
 ## Related
 

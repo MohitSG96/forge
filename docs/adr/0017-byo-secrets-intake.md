@@ -53,6 +53,6 @@ exposed in task logs, and earlier advisories covered dry-run responses and log r
 - RBAC cannot filter Secrets by label. The portal can still `get` any Secret in byo namespaces, and
   it mounts an API token. A ValidatingAdmissionPolicy limits the portal's writes only. This read gap
   is accepted and listed in [security](../byo/security.md#known-limits).
-- The CEL policies (the Secret VAP and the host policy) are not yet tested on a cluster.
+- The CEL policies (the Secret VAP and the host policy) were tested on a kind cluster on 2026-12-22, and the IAM policy with the AWS IAM policy simulator. `TagResource` checks the resource's existing `managed-by` tag with `StringEqualsIfExists`; an untagged secret that someone else created under `byo-*` can still be claimed (accepted, see [security](../byo/security.md#known-limits)).
 - Cloud mode depends on the External Secrets Operator and Secrets Manager permissions.
 - A user who loses a value must enter it again. Forge cannot show it.

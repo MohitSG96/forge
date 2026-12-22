@@ -34,7 +34,7 @@ be on GitHub, GitLab, Bitbucket or another host ([design](../byo/design.md) §2)
 4. **NetworkPolicy: ingress default deny,** allowing Traefik, monitoring and the same namespace.
    **Egress is open,** so apps can reach their own databases and external services. A second policy,
    `forge-cnpg-operator`, lets the CloudNativePG operator reach `cnpg.io/cluster` pods on TCP 8000.
-   Port 5432 is not opened. This port is to be confirmed live.
+   Port 5432 is not opened; a live test on 2026-12-22 showed 8000 is enough.
 5. **The GitOps repo is chosen per registration.** On GitHub, GitLab and Bitbucket, Forge opens a PR
    or MR. On other hosts it pushes a branch for the team to merge. Prod changes always go through review.
 6. **Repo credentials are per team.** Argo CD repository Secrets are labelled `project: byo-<team>`,
