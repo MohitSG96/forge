@@ -348,4 +348,26 @@ assert doc["metadata"]["finalizers"] == ["resources-finalizer.argocd.argoproj.io
 print("  root app: ignoreDifferences for pre-delete finalizers + RespectIgnoreDifferences")
 PY
 
+# The portal's GitOps repo and org follow the install config (docs/byo/design.md section 1).
+helm template platform "$ROOT/infra/bootstrap/platform-apps" \
+  --set install.forgeOrg=acme --set gitopsRepoURL=https://github.com/acme/acme-gitops.git > "$OUT/platform-acme.yaml"
+helm template portal "$ROOT/infra/platform/portal" \
+  --set gitopsRepoURL=https://github.com/acme/acme-gitops.git --set forgeOrg=acme > "$OUT/portal-acme.yaml"
+python3 -I - "$OUT/platform-acme.yaml" "$OUT/portal-acme.yaml" "$ROOT/portal/app-config.production.yaml" <<'PY'
+import sys, yaml
+app = next(d for d in yaml.safe_load_all(open(sys.argv[1])) if d and d["kind"] == "Application" and d["metadata"]["name"] == "portal")
+vo = app["spec"]["source"]["helm"]["valuesObject"]
+assert vo["gitopsRepoURL"] == "https://github.com/acme/acme-gitops.git" and vo["forgeOrg"] == "acme", vo
+dep = next(d for d in yaml.safe_load_all(open(sys.argv[2])) if d and d["kind"] == "Deployment")
+env = {e["name"]: e.get("value") for e in dep["spec"]["template"]["spec"]["containers"][0]["env"]}
+assert env["FORGE_GITOPS_REPO_URL"] == "github.com?owner=acme&repo=acme-gitops", env["FORGE_GITOPS_REPO_URL"]
+assert env["FORGE_ORG"] == "acme", env["FORGE_ORG"]
+assert "owner=dev-forge-tiger" not in open(sys.argv[3]).read(), "production config must not hardcode the GitOps org"
+print("  portal: GitOps repo and org come from install values (acme -> owner=acme&repo=acme-gitops)")
+PY
+if helm template bad "$ROOT/infra/platform/portal" --set gitopsRepoURL=git@github.com:acme/x.git >/dev/null 2>&1; then
+  echo "portal chart must reject a gitopsRepoURL that is not https://<host>/<owner>/<repo>" >&2; exit 1
+fi
+echo "  portal: malformed gitopsRepoURL fails the render"
+
 echo "OK"

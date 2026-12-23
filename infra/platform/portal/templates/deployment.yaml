@@ -94,6 +94,15 @@ spec:
               value: {{ .Values.domain | quote }}
             - name: FORGE_REPO_BLOB_URL
               value: {{ .Values.repoBlobUrl | quote }}
+            # RepoUrlPicker format (host?owner=<owner>&repo=<repo>) built from the GitOps repo URL.
+            {{- $parts := splitList "/" (trimPrefix "https://" (trimSuffix ".git" .Values.gitopsRepoURL)) }}
+            {{- if or (not (hasPrefix "https://" .Values.gitopsRepoURL)) (ne (len $parts) 3) (has "" $parts) }}
+            {{- fail (printf "gitopsRepoURL must be https://<host>/<owner>/<repo>, got %q" .Values.gitopsRepoURL) }}
+            {{- end }}
+            - name: FORGE_GITOPS_REPO_URL
+              value: {{ printf "%s?owner=%s&repo=%s" (index $parts 0) (index $parts 1) (index $parts 2) | quote }}
+            - name: FORGE_ORG
+              value: {{ .Values.forgeOrg | quote }}
             # Trust the local CA for Keycloak, GitHub-independent HTTPS inside the cluster.
             - name: NODE_EXTRA_CA_CERTS
               value: /etc/forge-ca/ca.crt
