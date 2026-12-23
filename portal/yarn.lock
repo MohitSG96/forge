@@ -5734,6 +5734,7 @@ __metadata:
     "@backstage/plugin-scaffolder-node": "npm:^2.0.0"
     "@backstage/plugin-scaffolder-node-test-utils": "npm:^0.3.18"
     "@backstage/types": "npm:^1.2.3"
+    "@kubernetes/client-node": "npm:1.4.0"
     "@octokit/rest": "npm:^20.1.2"
     msw: "npm:^2.14.6"
     yaml: "npm:^2.0.0"

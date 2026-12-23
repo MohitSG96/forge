@@ -36,6 +36,7 @@ nav:
       - 0017 BYO secrets intake: adr/0017-byo-secrets-intake.md
       - 0018 Team tenancy and onboarding: adr/0018-team-tenancy-and-onboarding.md
       - 0019 Portal health cards: adr/0019-portal-health-cards-and-grafana-viewer-token.md
+      - 0020 BYO repo credentials: adr/0020-byo-repo-credentials-via-secrets-endpoint.md
   - Demo script: demo-script.md
   - Metrics:
       - Measured: metrics.md

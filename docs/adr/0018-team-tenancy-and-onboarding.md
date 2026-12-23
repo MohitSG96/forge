@@ -38,7 +38,7 @@ be on GitHub, GitLab, Bitbucket or another host ([design](../byo/design.md) §2)
 5. **The GitOps repo is chosen per registration.** On GitHub, GitLab and Bitbucket, Forge opens a PR
    or MR. On other hosts it pushes a branch for the team to merge. Prod changes always go through review.
 6. **Repo credentials are per team.** Argo CD repository Secrets are labelled `project: byo-<team>`,
-   so only that project can use them.
+   so only that project can use them (entered through the portal secrets endpoint, ADR 0020).
 7. **Portal permissions follow team membership** (Keycloak group).
 
 ## Alternatives considered

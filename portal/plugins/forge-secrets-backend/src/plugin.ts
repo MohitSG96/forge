@@ -4,7 +4,12 @@ import {
 } from '@backstage/backend-plugin-api';
 import { createRouter } from './router';
 import { AwsSecretsManagerStore } from './stores/aws';
+import {
+  detectPortalNamespace,
+  KubernetesArgocdRepoBackend,
+} from './stores/argocdRepo';
 import { KubernetesSecretStore } from './stores/kubernetes';
+import { DEFAULT_MAX_PER_TEAM, RepoCredentialService } from './repoCredentials';
 import { DEFAULT_LIMITS, Limits } from './validation';
 import { SecretStore } from './types';
 
@@ -64,6 +69,17 @@ export const forgeSecretsPlugin = createBackendPlugin({
             userInfo,
             logger,
             store,
+            // Argo CD repo credentials are always Kubernetes Secrets, whatever the store (ADR 0018).
+            repoCredentials: new RepoCredentialService(
+              new KubernetesArgocdRepoBackend(
+                detectPortalNamespace(
+                  config.getOptionalString('forge.secrets.portalNamespace'),
+                ),
+              ),
+              config.getOptionalNumber(
+                'forge.secrets.repoCredentials.maxPerTeam',
+              ) ?? DEFAULT_MAX_PER_TEAM,
+            ),
             platformGroup:
               config.getOptionalString('forge.secrets.platformGroup') ??
               'platform',

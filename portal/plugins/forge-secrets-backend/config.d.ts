@@ -15,6 +15,16 @@ export interface Config {
        * Default: ^[a-z][a-z0-9-]{1,40}$
        */
       teamPattern?: string;
+      /**
+       * Namespace of the portal, where the per-team ConfigMaps forge-repo-credentials-<team>
+       * (index of Argo CD repository credentials, no values) live. Default: the pod's
+       * namespace, else `portal`.
+       */
+      portalNamespace?: string;
+      repoCredentials?: {
+        /** Most Argo CD repository credentials per team. Default: 20 */
+        maxPerTeam?: number;
+      };
       /** Most keys in one request. Default: 50 */
       maxKeys?: number;
       /** Most bytes of all values together. Default: 65536 */

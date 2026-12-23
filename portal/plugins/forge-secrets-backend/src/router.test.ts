@@ -10,6 +10,9 @@ import { createRouter } from './router';
 import { SecretStatus, SecretStore, SecretTarget } from './types';
 import { DEFAULT_LIMITS } from './validation';
 
+// The first test of each file also starts the mock backend; under parallel load that can exceed 5 s.
+jest.setTimeout(20_000);
+
 const CANARY = 'canary-VALUE-9f3a1c';
 
 class MemoryStore implements SecretStore {

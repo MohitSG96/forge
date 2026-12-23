@@ -3,6 +3,7 @@ import {
   createBackendModule,
 } from '@backstage/backend-plugin-api';
 import { scaffolderActionsExtensionPoint } from '@backstage/plugin-scaffolder-node';
+import { createByoRepoCredentialsAction } from './actions/byo/repoCredentials';
 import { createGitopsAddAppAction } from './actions/gitops/addApp';
 import { createGrafanaCreateDashboardAction } from './actions/grafana/createDashboard';
 import { createKeycloakCreateClientAction } from './actions/keycloak/createClient';
@@ -25,6 +26,7 @@ export const scaffolderModuleForgeActions = createBackendModule({
           createKeycloakCreateClientAction({ config }),
           createGrafanaCreateDashboardAction({ config }),
           createGitopsAddAppAction({ config }),
+          createByoRepoCredentialsAction({ config }),
         );
       },
     });
