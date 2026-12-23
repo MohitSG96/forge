@@ -1,6 +1,6 @@
 # 0016. In-cluster builds with Argo Workflows and BuildKit
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-21
 
 ## Context

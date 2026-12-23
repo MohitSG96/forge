@@ -1,6 +1,6 @@
 # 0017. Secrets for brought-in apps: a separate endpoint and no scaffolder secret fields
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Date:** 2026-12-21
 
 ## Context
