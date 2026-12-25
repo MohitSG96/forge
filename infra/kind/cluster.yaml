@@ -6,8 +6,8 @@ apiVersion: kind.x-k8s.io/v1alpha4
 name: forge
 nodes:
   - role: control-plane
-    # kind v0.33.0's default node image, with the registry named: Podman refuses short names
-    # when it cannot prompt. Update together with KIND_VERSION in scripts/install-tools.sh.
+    # kind v0.33.0's default node image, pinned with the registry named. Update together with
+    # KIND_VERSION in scripts/install-tools.sh.
     image: docker.io/kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5
     kubeadmConfigPatches:
       - |
